@@ -1,0 +1,20 @@
+{
+  "name": "forticheck-portal",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.tsx --bundle --minify --legal-comments=linked --outfile=../forticheck/portal/static/app.js && cp src/style.css ../forticheck/portal/static/app.css && node licenses.mjs"
+  },
+  "dependencies": {
+    "echarts": "^6.0.0",
+    "lucide-react": "^0.545.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.0"
+  }
+}

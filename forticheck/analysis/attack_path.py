@@ -24,17 +24,21 @@ class AttackPathEngine:
         self.max_depth = max_depth
 
     def find_attack_paths(self, graph: SecurityGraph) -> list[AttackPath]:
-        """Find all attack paths starting from Internet (trust=0) nodes."""
+        """Find attack paths from Internet and other low-trust zones."""
         paths: list[AttackPath] = []
         internet_nodes = graph.get_internet_nodes()
-        high_trust_nodes = graph.get_high_trust_nodes(min_trust=70)
+        sources = list(internet_nodes)
+        for node in graph.get_all_zone_nodes():
+            if node not in sources and graph.get_trust_level(node) <= 50:
+                sources.append(node)
 
-        if not internet_nodes:
-            logger.warning("No Internet nodes found in graph")
+        if not sources:
+            logger.warning("No Internet or low-trust nodes found in graph")
             return paths
 
         path_id = 0
-        for source in internet_nodes:
+        internet = set(internet_nodes)
+        for source in sources:
             discovered = self._bfs_attack_paths(graph, source)
             for raw_path in discovered:
                 if len(raw_path) < 2:
@@ -50,7 +54,7 @@ class AttackPathEngine:
                 path_id += 1
                 attack_path = self._build_attack_path(
                     graph, raw_path, f"AP-{path_id:03d}",
-                    is_internet=True,
+                    is_internet=source in internet,
                 )
                 paths.append(attack_path)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from datetime import datetime
@@ -9,36 +10,57 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from forticheck.models.findings import AnalysisResult, FindingCategory, Severity
+from forticheck.models.findings import AnalysisResult, Severity
+from forticheck.reporting.summary import FindingSummary
 
 logger = logging.getLogger(__name__)
 
+MAX_MATRIX_ZONES = 20
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 
 class ReportEngine:
     """Generate professional security analysis reports."""
 
-    def __init__(self) -> None:
+    def __init__(self, minimum: Severity | None = None, management: dict | None = None) -> None:
+        self.management = management
+        self.minimum = minimum
         self.env = Environment(
             loader=FileSystemLoader(str(TEMPLATE_DIR)),
             autoescape=select_autoescape(["html"]),
         )
-        self.env.filters["severity_color"] = self._severity_color
-        self.env.filters["severity_badge"] = self._severity_badge
-        self.env.filters["score_color"] = self._score_color
+        logo = (TEMPLATE_DIR.parent / "forticheck.svg").read_bytes()
+        self.env.globals["logo"] = "data:image/svg+xml;base64," + base64.b64encode(logo).decode(
+            "ascii"
+        )
+        self.env.filters["category_label"] = self._category_label
         self.env.filters["round_score"] = lambda x: round(x, 1)
+
+    def _management_export(self) -> dict | None:
+        """Filtered reports share aggregate metrics, never hidden security IDs."""
+        if not self.management or not self.minimum:
+            return self.management
+        data = self.management.copy()
+        data["actions"] = [row for row in data["actions"] if not row["id"].startswith("finding/")]
+        data["exceptions"] = [
+            row for row in data["exceptions"] if not row["target"].startswith("finding/")
+        ]
+        history = data["history"].copy()
+        for key in ("opened", "closed"):
+            if key in history:
+                history[key] = [item for item in history[key] if not item.startswith("finding/")]
+        data["history"] = history
+        data["limited"] = True
+        return data
 
     def generate_html(self, result: AnalysisResult, output_path: str) -> str:
         """Generate a self-contained HTML report."""
-        template = self.env.get_template("report.html")
+        if self.management and self.management["standalone"]:
+            html = self.env.get_template("management_report.html").render(m=self.management)
+        else:
+            template = self.env.get_template("report.html")
+            html = template.render(**self._build_context(result))
 
-        # Prepare data
-        context = self._build_context(result)
-
-        html = template.render(**context)
-
-        # Write output
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(html, encoding="utf-8")
@@ -50,94 +72,40 @@ class ReportEngine:
         """Export analysis results as JSON. Includes @timestamp for SIEM/log ingestion."""
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        data = result.model_dump(mode="json")
+        summary = FindingSummary(result.findings, self.minimum)
+        data = result.model_copy(update={"findings": summary.visible}).model_dump(mode="json")
+        data["finding_summary"] = {
+            "minimum_severity": self.minimum,
+            "unfiltered_counts": summary.full_counts,
+            "severity_counts": summary.severity_counts,
+            "categories": summary.categories,
+        }
+        if self.management:
+            if self.management["standalone"]:
+                data = {}
+            data["management"] = self._management_export()
         data["@timestamp"] = datetime.now().isoformat()
-        data["device_hostname"] = result.device_hostname
-        out.write_text(
-            json.dumps(data, indent=2, default=str),
-            encoding="utf-8",
-        )
+        with out.open("w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, ensure_ascii=False)
         return str(out.absolute())
 
     def _build_context(self, result: AnalysisResult) -> dict:
         """Build the template context dict."""
-        findings_by_severity = {
-            "critical": result.critical_findings,
-            "high": result.high_findings,
-            "medium": result.medium_findings,
-            "low": result.low_findings,
-            "info": result.info_findings,
-        }
-
-        findings_by_category = result.findings_by_category
-
-        # Category stats
-        category_stats = []
-        for cat, findings in sorted(findings_by_category.items(),
-                                      key=lambda x: -len(x[1])):
-            category_stats.append({
-                "name": cat.replace("_", " ").title(),
-                "count": len(findings),
-                "max_severity": max(
-                    (f.severity for f in findings),
-                    key=lambda s: ["info", "low", "medium", "high", "critical"].index(s.value),
-                    default=Severity.INFO,
-                ).value,
-            })
-
-        # Severity counts
-        severity_counts = {
-            "critical": len(result.critical_findings),
-            "high": len(result.high_findings),
-            "medium": len(result.medium_findings),
-            "low": len(result.low_findings),
-            "info": len(result.info_findings),
-        }
-
-        # Zone exposure matrix data for heatmap
+        summary = FindingSummary(result.findings, self.minimum)
         zone_matrix = result.zone_exposure_matrix
-        zone_names = sorted(set(
-            list(zone_matrix.keys()) +
-            [dst for src_data in zone_matrix.values() for dst in src_data.keys()]
-        ))
+        zone_names = set(zone_matrix)
+        for destinations in zone_matrix.values():
+            zone_names.update(destinations)
 
-        heatmap_data = []
-        for src in zone_names:
-            for dst in zone_names:
-                services = zone_matrix.get(src, {}).get(dst, [])
-                heatmap_data.append({
-                    "src": src,
-                    "dst": dst,
-                    "count": len(services),
-                    "services": services[:5],  # limit for display
-                })
-
-        # Executive summary (with top 3 attack paths and top 3 critical findings)
         executive_summary = self._build_executive_summary(
-            result, severity_counts, len(result.attack_paths),
+            result,
+            summary.full_counts,
+            len(result.attack_paths),
         )
-        top_attack_paths = result.attack_paths[:3]
-        top_critical_findings = sorted(
-            result.findings, key=lambda x: -x.risk_score,
-        )[:3]
-
-        # Next-gen security insights (categorized)
-        next_gen_insights = self._build_next_gen_insights(result)
-
-        # Prioritized action items (top 10 by risk)
-        action_items = [
-            {
-                "priority": i + 1,
-                "title": f.title,
-                "severity": f.severity.value,
-                "remediation": f.remediation or "Review and mitigate.",
-            }
-            for i, f in enumerate(
-                sorted(result.findings, key=lambda x: -x.risk_score)[:10]
-            )
-        ]
+        next_gen_insights = self._build_next_gen_insights(summary.category_counts)
 
         return {
+            "m": self._management_export(),
             "report_title": "FortiCheck Security Analysis Report",
             "device_hostname": result.device_hostname,
             "device_vendor": result.device_vendor,
@@ -148,15 +116,15 @@ class ReportEngine:
             "total_zones": result.total_zones,
             "total_routes": result.total_routes,
             "device_risk_score": round(result.device_risk_score, 1),
-            "total_findings": len(result.findings),
-            "severity_counts": severity_counts,
-            "findings_by_severity": findings_by_severity,
-            "findings_by_category": findings_by_category,
-            "category_stats": category_stats,
+            "total_findings": len(summary.visible),
+            "unfiltered_total": len(result.findings),
+            "minimum_severity": self.minimum.value if self.minimum else None,
+            "severity_counts": summary.severity_counts,
+            "findings_by_severity": summary.by_severity,
+            "category_stats": summary.categories,
             "attack_paths": result.attack_paths,
-            "zone_names": zone_names,
-            "heatmap_data": json.dumps(heatmap_data),
-            "heatmap_data_raw": heatmap_data,
+            "zone_names": sorted(zone_names),
+            "compact_matrix": len(zone_names) > MAX_MATRIX_ZONES,
             "zone_matrix": zone_matrix,
             "now": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             # User & VPN Data
@@ -167,22 +135,36 @@ class ReportEngine:
             "user_groups": result.user_groups,
             "vpn_tunnels": result.vpn_tunnels,
             "cis_score": round(result.cis_score, 1),
-            "cis_findings": [f for f in result.findings if f.category == FindingCategory.CIS_BENCHMARK],
+            "hardening_score": round(result.hardening_score, 1),
+            "hardening": result.hardening or {},
+            "coverage_score": round(result.coverage_score, 1),
+            "coverage": result.coverage or {},
+            "network_audit": result.network_audit or {},
+            "nat_audit": result.nat_audit or {},
+            "secrets_audit": result.secrets_audit or {},
+            "cis_findings": summary.cis_findings,
+            "hidden_cis": summary.hidden_cis,
+            "cis_passed": result.cis_score == 100 and not summary.hidden_cis,
             # Extended report sections
             "executive_summary": executive_summary,
-            "action_items": action_items,
-            "top_attack_paths": top_attack_paths,
-            "top_critical_findings": top_critical_findings,
             "interfaces": result.interfaces,
             "zones": result.zones,
             # Next-gen
             "next_gen_insights": next_gen_insights,
-            "segmentation_effectiveness": getattr(result, "segmentation_effectiveness", 0),
-            "blast_radius_map": getattr(result, "blast_radius_map", {}),
-            "transitive_access_count": len(getattr(result, "transitive_access_pairs", [])),
+            "segmentation_effectiveness": result.segmentation_effectiveness,
+            "transitive_access_count": len(result.transitive_access_pairs),
+            "target_analyses": result.target_analyses,
+            "accepted_findings": result.accepted_findings,
+            "internet_services": result.internet_services,
+            "vip_mappings": result.vip_mappings,
+            "traffic_flows": result.traffic_flows,
+            "zone_isolation": result.zone_isolation,
+            "policy_complexity": result.policy_complexity[:20],
+            "remediation_script": result.remediation_script,
+            "analysis_scope": result.analysis_scope,
         }
 
-    def _build_next_gen_insights(self, result: AnalysisResult) -> list[dict]:
+    def _build_next_gen_insights(self, counts: dict[str, int]) -> list[dict]:
         """Build next-gen insight categories from findings."""
         insights: list[dict] = []
         cat_map = {
@@ -208,17 +190,16 @@ class ReportEngine:
             ),
         }
         for key, (categories, message) in cat_map.items():
-            count = sum(
-                len(result.findings_by_category.get(cat, []))
-                for cat in categories
-            )
+            count = sum(counts.get(cat, 0) for cat in categories)
             if count > 0:
-                insights.append({
-                    "key": key,
-                    "message": message,
-                    "count": count,
-                    "severity": "high" if count >= 5 else "medium",
-                })
+                insights.append(
+                    {
+                        "key": key,
+                        "message": message,
+                        "count": count,
+                        "severity": "high" if count >= 5 else "medium",
+                    }
+                )
         return insights
 
     def _build_executive_summary(
@@ -235,7 +216,12 @@ class ReportEngine:
             "Immediate attention required. Critical and high-severity findings "
             "pose significant security exposure."
         )
-        if critical == 0 and high == 0:
+        if not result.findings:
+            risk_level = "Unrated"
+            risk_desc = (
+                "No findings were reported. Check the assessment scope before drawing conclusions."
+            )
+        elif critical == 0 and high == 0:
             if severity_counts.get("medium", 0) == 0:
                 risk_level = "Low"
                 risk_desc = (
@@ -266,33 +252,6 @@ class ReportEngine:
         }
 
     @staticmethod
-    def _severity_color(severity: str) -> str:
-        colors = {
-            "critical": "#dc2626",
-            "high": "#f97316",
-            "medium": "#eab308",
-            "low": "#3b82f6",
-            "info": "#6b7280",
-        }
-        return colors.get(severity, "#6b7280")
-
-    @staticmethod
-    def _severity_badge(severity: str) -> str:
-        color = ReportEngine._severity_color(severity)
-        label = severity.upper()
-        return (
-            f'<span style="background:{color};color:#fff;padding:2px 10px;'
-            f'border-radius:4px;font-size:12px;font-weight:700;">{label}</span>'
-        )
-
-    @staticmethod
-    def _score_color(score: float) -> str:
-        if score >= 85:
-            return "#dc2626"
-        if score >= 70:
-            return "#f97316"
-        if score >= 50:
-            return "#eab308"
-        if score >= 25:
-            return "#3b82f6"
-        return "#6b7280"
+    def _category_label(name: str) -> str:
+        acronyms = {"Cis", "Mfa", "Vpn", "Pfs"}
+        return " ".join(word.upper() if word in acronyms else word for word in name.split())

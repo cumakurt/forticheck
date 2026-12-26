@@ -106,7 +106,7 @@ class ObjectResolver:
         # Special "all" object
         all_obj = NetworkObject(
             id="all", name="all", type=NetworkObjectType.ALL,
-            value="0.0.0.0/0", resolved_cidrs=["0.0.0.0/0"],
+            value="0.0.0.0/0", resolved_cidrs=["0.0.0.0/0", "::/0"],
         )
         self.network_objects["all"] = all_obj
 
@@ -140,7 +140,7 @@ class ObjectResolver:
             if obj:
                 cidrs.extend(obj.resolved_cidrs)
             elif name.lower() == "all":
-                cidrs.append("0.0.0.0/0")
+                cidrs.extend(["0.0.0.0/0", "::/0"])
         return cidrs
 
     def _resolve_network_group(self, name: str, visited: set[str]) -> list[str]:

@@ -34,6 +34,30 @@ class UserVpnAnalyzer:
                         details={"user": user.name, "type": user.type},
                         risk_score=95.0,  # Explicit high risk
                     ))
+            elif user.role != UserRole.ADMIN and user.is_active and not user.two_factor:
+                findings.append(Finding(
+                    id=f"USER-NO-MFA-{user.name}",
+                    category=FindingCategory.USER_NO_MFA,
+                    severity=Severity.HIGH,
+                    title=f"Local user without MFA: {user.name}",
+                    description=(
+                        f"Local user '{user.name}' can authenticate without two-factor "
+                        "authentication. VPN and identity policies inherit this gap."
+                    ),
+                    remediation="Enable FortiToken, email or SMS two-factor on the local user.",
+                    details={"user": user.name, "type": user.type, "role": user.role},
+                    risk_score=75.0,
+                ))
+            if not user.is_active:
+                findings.append(Finding(
+                    id=f"USER-DISABLED-{user.name}",
+                    category=FindingCategory.USER_DISABLED,
+                    severity=Severity.INFO,
+                    title=f"Disabled account: {user.name}",
+                    description=f"Account '{user.name}' is disabled and should be reviewed or removed.",
+                    remediation="Remove unused disabled accounts after confirming they are obsolete.",
+                    details={"user": user.name, "role": user.role},
+                ))
 
             # Default password policy check (basic heuristic)
             if user.type == UserType.LOCAL and not user.password_policy:

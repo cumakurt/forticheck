@@ -1,0 +1,16 @@
+# Example data only. Replace it with your own review and approval records.
+name_pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$'
+renewal_days: 30
+expiry_warning_days: 30
+policies:
+  - vdom: root
+    id: "1"
+    owner: Network operations
+    approved_by: Example change board
+    reviewed_on: 2026-01-01
+    review_due: 2027-01-01
+exceptions:
+  - target: policy/root/1/missing-description
+    approved_by: Example change board
+    reason: Documentation migration in progress
+    expires: 2027-01-01

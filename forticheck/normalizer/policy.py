@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class PolicyNormalizer:
     """Convert vendor-specific policy dicts to canonical PolicyRule instances."""
 
-    def __init__(self, resolver: ObjectResolver) -> None:
+    def __init__(self, resolver: ObjectResolver | None) -> None:
         self.resolver = resolver
 
     def normalize_policies(self, raw_policies: list[dict[str, Any]]) -> list[PolicyRule]:
@@ -29,7 +29,7 @@ class PolicyNormalizer:
             try:
                 policy = self._normalize_one(raw, idx)
                 policies.append(policy)
-            except Exception as e:
+            except (ValueError, TypeError, KeyError) as e:
                 pid = raw.get("__name__", idx)
                 logger.warning("Failed to normalize policy %s: %s", pid, e)
                 skip_count += 1
@@ -49,8 +49,12 @@ class PolicyNormalizer:
         dst_zones = self._to_list(raw.get("dstintf", []))
 
         # Source / destination addresses
-        src_addrs = self._to_list(raw.get("srcaddr", ["all"]))
-        dst_addrs = self._to_list(raw.get("dstaddr", ["all"]))
+        internet_service = str(raw.get("internet-service", "disable")).lower() == "enable"
+        internet_service_src = str(raw.get("internet-service-src", "disable")).lower() == "enable"
+        src_default = [] if internet_service_src else ["all"]
+        dst_default = [] if internet_service else ["all"]
+        src_addrs = self._to_list(raw.get("srcaddr", src_default) or src_default)
+        dst_addrs = self._to_list(raw.get("dstaddr", dst_default) or dst_default)
 
         # Services
         services = self._to_list(raw.get("service", ["ALL"]))
@@ -86,10 +90,17 @@ class PolicyNormalizer:
             dlp=raw.get("dlp-sensor") or raw.get("dlp-profile"),
             email_filter=raw.get("emailfilter-profile"),
             file_filter=raw.get("file-filter-profile"),
+            dns_filter=raw.get("dnsfilter-profile"),
+            waf=raw.get("waf-profile"),
         )
+        utm_status = str(raw.get("utm-status", "enable")).lower()
+        utm_enabled = utm_status != "disable"
 
         # Schedule
         schedule = str(raw.get("schedule", "always"))
+        expiry = raw.get("policy-expiry-date", "")
+        if isinstance(expiry, list):
+            expiry = " ".join(expiry)
 
         # Comments
         comments = str(raw.get("comments", ""))
@@ -101,10 +112,8 @@ class PolicyNormalizer:
         src_negate = str(raw.get("srcaddr-negate", "disable")).lower() == "enable"
         dst_negate = str(raw.get("dstaddr-negate", "disable")).lower() == "enable"
 
-        # Resolve addresses and services
-        resolved_src = self.resolver.resolve_address_names(src_addrs)
-        resolved_dst = self.resolver.resolve_address_names(dst_addrs)
-        resolved_svc = self.resolver.resolve_service_names(services)
+        # Configuration diffs only compare the configured object names.
+        resolver = self.resolver
 
         return PolicyRule(
             id=pid,
@@ -123,10 +132,26 @@ class PolicyNormalizer:
             log=log,
             security_profiles=profiles,
             schedule=schedule,
+            policy_expiry=raw.get("policy-expiry") == "enable",
+            policy_expiry_date=expiry,
+            policy_expiry_date_utc=raw.get("policy-expiry-date-utc", ""),
             comments=comments,
-            resolved_src_cidrs=resolved_src,
-            resolved_dst_cidrs=resolved_dst,
-            resolved_services=resolved_svc,
+            users=self._to_list(raw.get("users", [])),
+            groups=self._to_list(raw.get("groups", [])),
+            fsso_groups=self._to_list(raw.get("fsso-groups", [])),
+            internet_service=internet_service,
+            internet_service_names=self._to_list(
+                raw.get("internet-service-name") or raw.get("internet-service-id") or []
+            ),
+            internet_service_src=internet_service_src,
+            internet_service_src_names=self._to_list(
+                raw.get("internet-service-src-name") or raw.get("internet-service-src-id") or []
+            ),
+            utm_enabled=utm_enabled,
+            inspection_mode=str(raw.get("inspection-mode", "")),
+            resolved_src_cidrs=resolver.resolve_address_names(src_addrs) if resolver else [],
+            resolved_dst_cidrs=resolver.resolve_address_names(dst_addrs) if resolver else [],
+            resolved_services=resolver.resolve_service_names(services) if resolver else [],
         )
 
     @staticmethod

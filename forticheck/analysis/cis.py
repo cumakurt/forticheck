@@ -186,6 +186,180 @@ class CisAnalyzer:
             weight=3,
         )
 
+        # 6. Administrative HTTPS
+        https_ifaces = []
+        http_only = []
+        for iface in interfaces:
+            allow = iface.get("allowaccess", "")
+            if isinstance(allow, list):
+                allow = " ".join(allow)
+            allow = str(allow).lower()
+            name = iface.get("__name__", iface.get("name", "unknown"))
+            if "https" in allow:
+                https_ifaces.append(name)
+            if "http" in allow and "https" not in allow:
+                http_only.append(name)
+        check(
+            bool(https_ifaces) and not http_only,
+            "Administrative HTTPS Enabled",
+            (
+                "HTTPS administrative access is missing or HTTP is enabled without HTTPS on: "
+                f"{', '.join(http_only or ['no HTTPS interface'])}. "
+                "Management sessions must use HTTPS."
+            ),
+            Severity.HIGH,
+            "Enable HTTPS on management interfaces and remove HTTP from allowaccess.",
+            weight=3,
+        )
+
+        admin_sport = sys_global.get("admin-sport", "443")
+        check(
+            str(admin_sport) != "80",
+            "Administrative HTTPS Port",
+            (
+                f"Administrative HTTPS uses port {admin_sport}. "
+                "Keep HTTPS on a dedicated management port and disable HTTP administration."
+            ),
+            Severity.MEDIUM,
+            "Execute: config system global -> set admin-sport <port>",
+            weight=2,
+        )
+
+        strong_crypto = str(sys_global.get("strong-crypto", "disable")).lower()
+        check(
+            strong_crypto == "enable",
+            "Strong Cryptography",
+            "Strong cryptography is not enabled. Weak ciphers remain available for management and VPN.",
+            Severity.HIGH,
+            "Execute: config system global -> set strong-crypto enable",
+            weight=3,
+        )
+
+        lockout = sys_global.get("admin-lockout-threshold")
+        try:
+            lockout_val = int(lockout) if lockout is not None else 0
+        except (TypeError, ValueError):
+            lockout_val = 0
+        check(
+            1 <= lockout_val <= 5,
+            "Administrator Lockout Threshold",
+            (
+                f"Administrator lockout threshold is {lockout if lockout is not None else 'unset'}. "
+                "CIS recommends locking accounts after a small number of failed logins."
+            ),
+            Severity.MEDIUM,
+            "Execute: config system global -> set admin-lockout-threshold 3",
+            weight=2,
+        )
+
+        # 7. SNMP
+        snmp_sys = parser.get_section("system snmp sysinfo") or {}
+        snmp_communities = parser.get_section("system snmp community") or []
+        if isinstance(snmp_communities, dict):
+            snmp_communities = [snmp_communities]
+        weak_snmp = []
+        for community in snmp_communities if isinstance(snmp_communities, list) else []:
+            name = str(community.get("name") or community.get("__name__") or "")
+            status = str(community.get("status", "enable")).lower()
+            if status != "disable" and name.lower() in {"public", "private", ""}:
+                weak_snmp.append(name or "unnamed")
+        snmp_enabled = str(snmp_sys.get("status", "disable")).lower() == "enable"
+        check(
+            not snmp_enabled or not weak_snmp,
+            "SNMP Default Communities",
+            (
+                "SNMP is enabled with a default or empty community: "
+                + (", ".join(weak_snmp) if weak_snmp else "none")
+                + ". Use SNMPv3 or disable SNMP."
+            ),
+            Severity.HIGH,
+            "Disable default SNMP communities or migrate to SNMPv3.",
+            weight=3,
+        )
+
+        # 8. Remote logging
+        syslog = parser.get_section("log syslogd setting") or {}
+        faz = parser.get_section("log fortianalyzer setting") or {}
+        cloud = parser.get_section("log fortiguard setting") or {}
+        remote_logging = any(
+            str(item.get("status", "disable")).lower() == "enable"
+            for item in (syslog, faz, cloud)
+            if isinstance(item, dict)
+        )
+        check(
+            remote_logging,
+            "Remote Logging Enabled",
+            "Remote syslog, FortiAnalyzer and FortiCloud logging are disabled. Local logs alone are insufficient for investigation and retention.",
+            Severity.HIGH,
+            "Enable log syslogd setting, log fortianalyzer setting, or log fortiguard setting.",
+            weight=3,
+        )
+
+        admins = parser.get_system_admin()
+        open_admins = []
+        for admin in admins:
+            hosts = [
+                str(admin.get(f"trusthost{index}") or "")
+                for index in range(1, 11)
+            ]
+            if not any(host and not host.startswith("0.0.0.0") for host in hosts):
+                open_admins.append(str(admin.get("__name__") or "unnamed"))
+        check(
+            not open_admins,
+            "Administrator Trusted Hosts",
+            "Administrators without trusted hosts can sign in from any source: "
+            + (", ".join(open_admins) if open_admins else "none")
+            + ".",
+            Severity.HIGH,
+            "Set trusthost1-10 on every administrator account.",
+            weight=3,
+        )
+
+        post_banner = str(sys_global.get("post-login-banner", "disable")).lower()
+        check(
+            post_banner == "enable",
+            "Post-Login Banner",
+            "Post-login banner is disabled. Authenticated sessions should show an acceptable-use notice.",
+            Severity.LOW,
+            "Execute: config system global -> set post-login-banner enable",
+        )
+
+        # 9. Password policy
+        password_policy = parser.get_section("system password-policy") or {}
+        policy_status = str(password_policy.get("status", "disable")).lower()
+        try:
+            min_length = int(password_policy.get("min-length") or 0)
+        except (TypeError, ValueError):
+            min_length = 0
+        check(
+            policy_status == "enable" and min_length >= 8,
+            "Administrator Password Policy",
+            (
+                "The administrator password policy is disabled or shorter than 8 characters. "
+                "Require a minimum length and complexity for local administrators."
+            ),
+            Severity.MEDIUM,
+            "Execute: config system password-policy -> set status enable, set min-length 8",
+            weight=2,
+        )
+
+        # 10. Default administrator
+        admins = parser.get_system_admin()
+        default_admin = [
+            admin.get("__name__", "")
+            for admin in admins
+            if str(admin.get("__name__", "")).lower() == "admin"
+            and str(admin.get("status", "enable")).lower() != "disable"
+        ]
+        check(
+            not default_admin,
+            "Default Administrator Account",
+            "The default admin account is present and enabled. Rename or disable it and use named administrators.",
+            Severity.MEDIUM,
+            "Create a named administrator and disable the default admin account.",
+            weight=2,
+        )
+
         # Weighted score: high-importance checks count more
         score = (passed_weight / total_weight * 100.0) if total_weight > 0 else 0.0
         logger.info(

@@ -1,4 +1,4 @@
-# FortiCheck
+# <img src="forticheck/reporting/forticheck.svg" alt="" width="42" height="42"> FortiCheck
 
 [![Lisans: GPL-3.0](https://img.shields.io/badge/Lisans-GPL--3.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
@@ -16,10 +16,118 @@ FortiCheck, FortiGate firewall konfigürasyonlarını çevrimdışı (offline) o
 *   **Erişim Yüzeyi Analizi:** Güvensiz bölgelerden iç varlıklara açık olan erişimleri belirler.
 *   **Kullanıcı ve VPN Denetimi:** MFA ihlallerini, zayıf VPN şifrelemelerini (DES/3DES/MD5) ve eski IKEv1 protokol kullanımlarını tespit eder.
 *   **Güvenlik Profili Açıkları:** IPS, AV, Web Filtresi gibi kritik profillerin atanmadığı politikaları bulur.
+*   **Kontrol Düzlemi Sıkılaştırması:** Yönetici güvenilir ana bilgisayarları, WAN yönetim açıklığı, uzak günlükleme, SNMP, SSL-VPN, DoS ve local-in politikası, IPsec gücü, VIP yönetim portları ve denetim kapsamını puanlar.
+*   **Kimlik ve Platform Kapsamı:** Kimlik ve ISDB politika alanlarını, UTM durumunu, güvenlik profili içeriğini, LDAP/RADIUS/TACACS+, FSSO, SAML, API kullanıcılarını, SSL-VPN portallarını, HA sıkılaştırmasını, otomasyon dikişlerini, açık vekili, kablosuz SSID'leri, sertifikaları, uygulama/DLP/WAF profillerini, multicast ve central SNAT kayıtlarını, BGP/OSPF kimlik doğrulamasını, WAN üzerindeki DHCP ve DNS'i, Security Fabric'i ve GRE veya IKEv1 tünellerini okur.
+*   **Ağ, NAT ve Gizli Bilgi Hijyeni:** Arayüz alt ağ çakışmalarını, yinelenen VLAN kimliklerini, iç arayüzlerde açık yönetimi, tanımsız politika/bölge/grup/rota/VIP referanslarını, geçersiz rotaları ve ulaşılamayan ağ geçitlerini tespit eder. VIP çakışmalarını, geniş port yönlendirmelerini, kullanılmayan VIP'leri ve tanımsız IP havuzlarını denetler. Gizli değerleri asla tekrar etmeden düz metin kimlik bilgisi alanlarını, gömülü özel anahtarları ve zayıf SNMP topluluklarını raporlar. CLI, HTML/JSON/PDF raporları, Excel/Word dışa aktarımları ve portal inceleme görünümü aynı sonuçları paylaşır; portal CLI düzeltme betiğini indirebilir.
 *   **Bağlam Duyarlı Risk Puanlama:** Her bulguya erişim açıklığı, varlık hassasiyeti ve güven seviyelerine göre 0-100 arası bir risk skoru atar.
 *   **Profesyonel Raporlama:** Yönetim ve teknik ekipler için uygun, bağımsız çalışan, interaktif bir HTML raporu oluşturur.
 
 ## Kurulum
+
+### Linux için hızlı kurulum
+
+Proje dizininde çalıştırın.
+
+```sh
+./install.sh
+forticheck
+```
+
+`./install.sh` bağımlılıkları yerel `.venv` ortamına kurar ve `~/.local/bin/forticheck` bağlantısını oluşturur. Zorunlu ortam değişkeni yoktur. Kabuk profiliniz ve mevcut bağlantılarınız korunur. `~/.local/bin` arama yolunda yoksa kurulum sonunda gösterilen `export PATH` komutunu çalıştırın. Her durumda proje dizininden `.venv/bin/forticheck --help` çalışır.
+
+- Kurulum kısa bir özet gösterir. Ayrıntılar ve örnekler için `./install.sh --verbose`, komut yardımını dosyaya kaydetmek için `forticheck --help > forticheck-help.txt` kullanın.
+- Önceki kurulumdan sonra `command not found` hatası alırsanız proje dizininde `./install.sh --link-only` çalıştırın. Paket indirmez. Zsh aynı adlı alt dizine geçtiyse önce `cd ..` ile proje dizinine dönün.
+- Yalnızca sanal ortama kurmak için `./install.sh --no-link` kullanın. Ardından `. .venv/bin/activate` ile ortamı etkinleştirebilirsiniz.
+
+- `--demo` her seferinde yeni bir `forticheck-demo.*` dizinine HTML, JSON, HTML raporunun PDF çıktısı ve tüm komutların yardım metnini yazar. `--dev` test araçlarını ekler. PDF, aynı HTML raporu yazdırılarak üretilir ve Chromium veya Google Chrome ister. Tarayıcı `PATH` üzerinde değilse `FORTICHECK_CHROMIUM` verin.
+- Kurulum için root veya sudo yetkisi gerekir. Kendi hesabınızdan `./install.sh` çalıştırdığınızda betik başlangıçta `sudo -v` ile yetkinizi doğrular. Bu kontrol `--no-system` ve `--link-only` için de geçerlidir.
+- POSIX `sh` ile çalışır. Önce Python 3.11+ ve venv, virtualenv veya uv aranır. Eksikse apt-get, apk, zypper, dnf, microdnf, yum, pacman, xbps-install veya emerge ile sistem paketleri kurulmaya çalışılır. `--no-system` sistem paketlerinin kurulumunu atlar.
+- Standart dışı dizinler için `FORTICHECK_PYTHON=/yol/python3 FORTICHECK_VENV=/yol/ortam ./install.sh` kullanılabilir. Kurulum paket kaynaklarına erişim gerektirir. Raporlama çevrimdışıdır. Dağıtım, mimari ve depo sürümleri otomatik kurulumu etkileyebilir.
+
+### Yerel web paneli ve SQLite
+
+`forticheck` yerel sunucuyu başlatır ve hazır olduğunda [paneli](http://127.0.0.1:8787) tarayıcıda açar. Tarayıcı açılmıyorsa terminaldeki adresi kullanın. Sunucuyu durdurmak için `Ctrl+C` tuşlarına basın. Tarayıcı açmadan çalıştırmak için `forticheck serve` kullanın.
+
+İlk açılışta veritabanında hiç hesap yoksa FortiCheck `admin` hesabını ve rastgele bir parola oluşturur. `forticheck serve` mevcut yönetici kullanıcı adını ve parolasını ekrana yazar. Girişten sonra **Kullanıcılar** bölümünden parolayı değiştirin. Sonraki açılışlarda aynı hesap korunur ve güncel parola yeniden yazılır.
+
+Çıktı bir dosyaya veya başka bir programa yönlendirilirse ilk parola üretilmez. Bu durumda önce terminalde `forticheck account --name admin` ile hesap oluşturun. Aynı komut mevcut yöneticinin parolasını sıfırlar. Parolanız 12–256 karakter olmalıdır.
+
+Türkçe ve İngilizce dil seçimi web paneli ve panelden oluşturulan raporlar için geçerlidir.
+
+![Temsili cihaz ve geçmiş verileriyle FortiCheck paneli](img/portal.png)
+
+1. **Yedek yükle** ile bir cihaz adı ve yapılandırma yedeği seçin. İsterseniz [örnek kayıt dosyasını](governance.example.yaml) kendi değerlerinizle düzenleyip ekleyin. Karşılaştırmalar için her yüklemede aynı cihaz adını ve aynı kapsamı kullanın. Yükleme, `forticheck analyze` ile aynı güvenlik analizini çalıştırır, bulgu aksiyonlarını kaydeder ve raporu **Analizler** arşivine yazar. İsteğe bağlı bölge güven YAML’ı, özel kural dosyası, taban yedek, HA eşleri, sertifikalar, en düşük önem ve güvenilir SHA-256 eklenebilir.
+2. **Cihazlar** ekranına envanter numarası, lisans ve destek bitiş tarihlerini girin. Panel son iki kaydı karşılaştırır. Aylık grafik, veri bulunan son 12 ayda her cihazın o aydaki son ölçümünü kullanır. Denetçi ve yöneticiler **Cihazlar** ekranından cihazı ve analizlerini, **Analizler** ekranından tek bir analizi silebilir.
+3. **Analizler** ekranından CLI ile aynı seçeneklerle `analyze`, `manage`, `diff` veya yalnızca kural incelemesi çalıştırın; hedef IP listesi, yalnızca hedef kurallar, kabul edilen risk YAML’ı, tüm VDOM’lar ve isteğe bağlı şifreli yedek saklama da kullanılabilir. Mevcut HTML/JSON raporlarını içe aktarın, kayıtlı bir taramayı topoloji, değişim, senaryo, IPv6, VDOM, risk, önem, kategori, CIS, yol, maruziyet, hedef ve kural envanteri grafiklerinin bulunduğu görsel inceleme ekranında açın ve HTML, JSON, PDF, Excel veya Word indirin. CLI `analyze`, `manage` ve `diff` `--no-portal` verilmedikçe bu arşive de yazar. `forticheck analyze --all-vdoms` iç içe yedekteki her VDOM’u ayrıca puanlar.
+
+**Cihaz geçmişi ve kural denetimi**
+
+**Cihazlar** tüm cihazlarla açılır. Bir cihazın adına tıklayınca yalnızca o adla kaydedilen analizler listelenir. **Arşivlenenler** kutusunu işaretleyerek arşive kaldırılmış kayıtları görebilirsiniz. **Tüm cihazları göster** filtreyi temizler. Yeni yüklemede farklı cihazlar için farklı adlar seçin.
+
+**Analizler → Aç → Kural denetimi** bölümünde VDOM, kural adı, numara, nesne veya servise göre arama yapabilirsiniz. Bir satırı açarak eşleşen önceki kuralı ve kayıtlı bulguları inceleyin. **Analizler → Kural incelemesi** tam güvenlik taraması olmadan yedeği denetler. Eski JSON raporları yalnızca kaydedilmiş alanları gösterir. İsteğe bağlı şifreli yedek saklama varsayılan olarak kapalıdır; açılırsa yedek 30 gün tutulur, tarama yeniden çalıştırılabilir ve senaryo canlı hesaplanabilir.
+
+```sh
+forticheck rules -c tests/samples/rule_review.conf --check action-conflict
+forticheck rules -c tests/samples/rule_review.conf --vdom root --policy 3 -f json
+forticheck analyze -c tests/samples/rule_review.conf -f both -o denetim.html
+```
+
+- `rules` çevrimdışı çalışır ve standart çıktıya yazar. `analyze` ve `manage` raporlarında aynı sonuçlar `management.rule_audit` altında bulunur. CLI `analyze` ve `manage` istenen yerel biçimi yazar. Portal arşivi görsel inceleme için her zaman HTML, JSON ve PDF saklar. CLI `diff` JSON, HTML ve PDF üretir.
+- Giriş ve çıkış arayüzü, kaynak, hedef ve servis listeleri sıra bağımsız karşılaştırılır. Zamanlama, terslemeler ve seçili diğer koşullar dikkate alınır. Aynı koşullardaki farklı kararlar, tekrarlar, farklı işlem ayarları, tek seçim alanında ayrılan benzer kurallar ve farklı adlı ama aynı içeriğe çözülen nesneler işaretlenir. Satırlar önceki kurallardan örnek gösterir. Canlı erişim bu karşılaştırmadan çıkarılamaz.
+- İzinlerde açıkça kullanılan `any` ve `all`, kapatılmış günlük ve UTM ayarları ayrıca belirtilir. Beş alandaki geniş izin başka kısıtların bulunmadığı anlamına gelmez. Eksik seçim alanlı ve devre dışı kurallar eşleştirmeye katılmaz. Bu göstergeler CIS veya risk puanını değiştirmez.
+- **Bitiş tarihleri** etkin politikaların [sona erme tarihlerini](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/656084/firewall-policy) ve doğrudan bağlı [tek seferlik zamanlamaları](https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/260188243/config-firewall-schedule-onetime) ayrı gösterir. UTC alanı varsa önceliklidir. Yerel tarihler saat dilimi dönüşümü olmadan raporun UTC günüyle karşılaştırılır. `expiry_warning_days` varsayılan olarak 30 gündür.
+- **SD-WAN** etkin üyelere açıkça atanmış sağlık kontrollerini gösterir. [`set members 0`](https://community.fortinet.com/fortigate-3/technical-tip-the-meaning-of-zero-value-in-performance-sla-sd-wan-members-153854) tüm üyeleri kapsar. Canlı bağlantı veya SLA ölçümü yapılmaz.
+
+**Yetkiler ve veri saklama**
+
+- `viewer` analiz ayrıntıları dahil maskeli verileri okuyabilir. `auditor` ayrıca yedek yükler, cihazları ve kayıtları düzenler, analiz dosyalarını indirebilir. `admin` kullanıcıları, renk ve logoyu yönetir, denetim kaydını görür.
+- Panel, şifreli saklama istenmedikçe ham yapılandırmayı veritabanına yazmaz. Cihaz bilgileri, ölçümler, görevler, hesaplar, oturumlar, denetim kayıtları ve planlanan raporlar `.forticheck/portal.sqlite` içinde saklanır. Portal analiz ve yönetim çalıştırmaları yönetim geçmişini `.forticheck/portal.history.sqlite` dosyasına yazar ve veritabanının yanındaki kabul edilmiş risk dosyalarını yükler. Bu dosyayı, yanındaki anahtar dosyasını ve çıktıları gizli tutun. Farklı dizinlerden çalıştırırken `FORTICHECK_DB` değişkenine mutlak yol verin veya her komutta aynı `--db` yolunu kullanın. CLI için `--history` ayrı bir dosyadır.
+- Portal menüsünde Zamanlama bölümü gösterilmez. Sunucu açıkken her dakika UTC tarihine göre zamanı gelen planlı raporlar yine üretilir; yöneticiler planları yerel API veya sunucu kapalıyken `forticheck run-due` ile yönetebilir. İptal, planı ve ürettiği dosyaları kaldırır. Aralık 1–365 gündür. Her planın son 12 maskeli raporu yerel olarak saklanır. Planlama son yüklenen verileri kullanır. Cihazdan otomatik yedek alınmaz.
+
+**Kontrol eşleştirmeleri**
+
+Raporlama API’si, [ISO 27001 A.8.9](https://www.isms.online/iso-27001/annex-a-2022/8-9-configuration-management-2022/) için açıklama oranını, [NIST CSF PR.PS-01](https://nvlpubs.nist.gov/nistpubs/IR/2025/NIST.IR.8183r2.ipd.pdf#page=52) için yönetişim oranını, [PCI DSS 1.2.2 ve 1.2.7](https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf#page=9) için onay kaydı ve geçerli inceleme tarihi oranlarını gösterir. Bunlar sınırlı kanıt göstergeleridir. Yeni raporlarda [inceleme kanıtı](https://listings.pcisecuritystandards.org/documents/PCI-DSS-v4-0-SAQ-A-EP.pdf#page=17) için son incelemenin yükleme tarihinde en fazla altı takvim ayı önce yapılmış olması ve sonraki inceleme tarihinin geçmemesi gerekir. Önceki dönemlerin düzenliliği doğrulanmaz. **Sahiplik** ayrı bir iç kontroldür. Puanlar her cihazın son yüklemesi esas alınarak hesaplanır. Görev kapatmak veya istisna tanımlamak kanıtı değiştirmez. Sonuçlar uygunluk belgesi yerine geçmez.
+
+**Yerel API ve geliştirme**
+
+Şema `/openapi.json` adresindedir. Yazma isteklerine `X-FortiCheck: 1` başlığı ekleyin. `POST /api/login` için JSON alanları `name` ve `password` olmalıdır. Sonraki isteklerde oturum çerezini kullanın.
+
+- `GET /api/dashboard` panel verilerini döndürür.
+- `POST /api/import` form alanları `name`, `backup` (en çok 8 MB) ve isteğe bağlı `metadata_file` (en çok 512 kB), `zones_trust`, `rules`, `baseline`, `peers`, `certificates`, `min_severity`, `checksum`, `targets`, `exceptions`, `targets_text`, `only_target`, `vdom`, `all_vdoms` ve `retain_backup` alır.
+- `GET /api/analyses` analyze, manage ve diff raporlarını listeler. `?device=1` tam cihaz kimliğine göre süzer. `GET /api/analyses/{id}` portal incelemesi için saklanan JSON’u döndürür. `POST /api/analyses/analyze`, `/manage`, `/diff`, `/import` ve `/rules` CLI ile aynı boru hattını çalıştırır. Analyze indirmeleri üretilmiş `xlsx` ve `docx` dosyalarını da içerir. `POST /api/analyses/{id}/what-if` ve `/rerun` saklanmış yedek ister. `DELETE /api/analyses/{id}` bir analizi siler. `DELETE /api/devices/{id}` cihazı, gözlemlerini, kayıtlarını, zamanlamalarını ve analizlerini siler. `DELETE /api/schedules/{id}` bir zamanlamayı iptal eder ve ürettiği dosyaları kaldırır.
+- `GET /api/compliance/{control}` `documentation`, `governance`, `approval`, `ownership` veya `reviews` için politika kanıtını döndürür.
+- `PUT /api/tasks/{key}` güncel `version` değerini ister. Eski sürümde güncel kaydı yeniden okuyun.
+- `GET /api/reports/xlsx?lang=tr&audience=technical&masked=true` teknik Excel raporu oluşturur.
+
+Uygulama yerel bağlantı için ayarlıdır. HTTPS üzerinden kullanıyorsanız `FORTICHECK_HTTPS=true` ile güvenli oturum çerezini etkinleştirin. `FORTICHECK_HOSTS` virgülle ayrılmış izinli sunucu adlarını belirler. Derlenmiş arayüz pakete dahildir. Arayüz kaynaklarını değiştirdiğinizde `cd frontend && npm ci && npm run build` çalıştırın.
+
+### Docker Compose ile web paneli
+
+```sh
+docker compose build
+docker compose run --rm portal account --name admin
+docker compose up -d --wait
+```
+
+[Paneli açın](http://127.0.0.1:8787). SQLite dosyası `portal-data` birimindeki `/data/portal.sqlite` yolundadır. `docker compose down` veriyi korur. `-v` seçeneği birimi siler. İmaj, portal ve CLI PDF çıktısının aynı HTML raporu yazdırması için Chromium içerir.
+
+### Yönetim paneli
+
+```sh
+forticheck manage -c sample_fortigate_all_findings.conf -f both -o yonetim.html \
+  --governance governance.example.yaml --device-key demo --history demo.sqlite \
+  --executive-pdf yonetici.pdf
+```
+
+- `manage` çevrimdışı envanter ve yönetim raporu üretir. `analyze` aynı seçenekleri destekler. İç içe VDOM yedekleri seçilen `--vdom` için puanlanır (varsayılan `root`). Yinelenen politika tablosu veya yapısal hata olduğunda yalnızca yönetim raporu sunulur. Bu modda güvenlik ve CIS puanı üretilmez.
+- `--baseline onayli.conf` ve tekrarlanabilen `--ha-peer uye.conf` politika sırasını, seçili politika alanlarını, arayüz, bölge, rota, adres, servis ve HA grup bilgilerini karşılaştırır. Tam dosya eşitliği veya canlı HA durumu hakkında karar vermez. Alanlar `forticheck/management/inventory.py` içinde listelenir.
+- `--expected-sha256` bağımsız, güvenilen bir kaynaktan alınan 64 haneli özeti bekler. Verilmezse özet yalnızca hesaplanır. Yapı veya özet hatası varsa rapor yazılır, geçmiş güncellenmez ve komut hata koduyla biter.
+- Kapsam, işlenen politika kayıtlarının bildirilen kayıtlara oranıdır. Yönetişim oranı, işlenen politikalar arasında ad, açıklama, sahiplik, onay ve gözden geçirme kontrollerini karşılayanların payıdır. Eksik kanıt bekleyen iş sayılır. Politika yoksa oran gösterilmez.
+- Örnek YAML dosyasındaki kayıtlar temsilidir. İlk rapordaki `Action IDs` listesinden istisna hedefini birebir kopyalayın. Onaylayan, gerekçe ve bitiş tarihi gerekir. Bitiş günü UTC olarak dahildir. Aktif istisna bekleyen sayısını azaltır, bulguları veya puanları silmez.
+- Yedekteki açık sertifikalar ve tekrarlanabilen `--certificate dosya.pem` / DER girdileri için UTC gününe göre süre ve yenileme takvimi oluşturulur. Zincir doğrulaması yapılmaz.
+- Geçmiş isteğe bağlıdır. SQLite, cihaz ve çalışma modu başına son envanterin kimliklerini ve alan özetlerini, açık iş kimliklerini ve dönem sayılarını saklar. Ham yapılandırmayı saklamaz. Aynı cihaz anahtarını, kapsamı ve ek girdileri kullanın. İlk çalışmada mevcut işler açılmış sayılır. Kapanış, işin sonraki çalışmada görülmemesidir. Süre iki gözlem arasındaki gün sayısıdır. Son 12 gözlem ayı gösterilir. Raporları, kayıt dosyalarını ve veritabanını gizli tutun.
+
+### Elle kurulum
 
 Gereksinimler: Python 3.11+
 
@@ -32,7 +140,7 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-- `pip install -r requirements.txt` çalışma zamanı bağımlılıklarını yükler (click, pydantic, netaddr, networkx, jinja2, rich, pyyaml).
+- `pip install -r requirements.txt` çalışma zamanı bağımlılıklarını yükler.
 - `pip install -e .` FortiCheck’i düzenlenebilir modda kurar ve `forticheck` komutunu kullanıma açar. Normal kurulum için `pip install .` kullanın.
 
 **Poetry ile kurulum**
@@ -157,7 +265,13 @@ FortiCheck tamamen çevrimdışı çalışır. Tek ihtiyaç FortiGate cihazında
 | Komut | Açıklama |
 |--------|----------|
 | `forticheck analyze -c CONFIG [seçenekler]` | FortiGate config’ini analiz eder; HTML ve/veya JSON rapor üretir. |
+| `forticheck` | Yerel web panelini tarayıcıda açar. |
+| `forticheck account --name admin` | Yerel hesap oluşturur veya sıfırlar. |
+| `forticheck serve` | Web panelini başlatır. |
+| `forticheck run-due` | Zamanı gelen raporları üretir. |
+| `forticheck manage -c CONFIG` | Çevrimdışı yönetim raporu üretir. |
 | `forticheck diff --before ESKİ --after YENİ [-o ÇIKTI]` | İki config’i karşılaştırır; policy ekleme/silme/değişiklikleri JSON olarak yazar. |
+| `forticheck import-reports DOSYALAR...` | Mevcut FortiCheck HTML veya JSON raporlarını panele arşivler. |
 | `forticheck --help` | Ana yardım. |
 | `forticheck analyze --help` | Tüm analyze seçenekleri. |
 
@@ -167,7 +281,7 @@ FortiCheck tamamen çevrimdışı çalışır. Tek ihtiyaç FortiGate cihazında
 forticheck analyze -c /path/to/fortigate.conf
 ```
 
-Varsayılan olarak rapor, mevcut dizinde `{config_dosya_adı}_{tarih}_{saat}.html` adıyla kaydedilir (ör. `fortigate_2025-02-13_143022.html`).
+Varsayılan olarak rapor, mevcut dizinde `{config_dosya_adı}_{tarih}_{saat}.html` adıyla kaydedilir (ör. `fortigate_2025-02-13_143022.html`). Başarılı çalışmalar yerel panel arşivine de yazılır. Bu kopyayı atlamak için `--no-portal`, SQLite dosyasını seçmek için `--db` veya `FORTICHECK_DB` kullanın.
 
 ### Analyze seçenekleri (özet)
 
@@ -179,6 +293,11 @@ Varsayılan olarak rapor, mevcut dizinde `{config_dosya_adı}_{tarih}_{saat}.htm
 | `--zones-trust` | `-z` | Bölge güven seviyeleri (0–100) içeren YAML dosyası. |
 | `--rules` | `-r` | Özel kurallar YAML’ı (forbid_service, require_security_profile). |
 | `--min-severity` | | Sadece bu seviye ve üstü bulgular: `info`, `low`, `medium`, `high`, `critical`. |
+| `--targets` | `-t` | Çift yönlü erişim analizi için hedef IP/CIDR dosyası. |
+| `--only-target` | | Yalnızca `--targets` içindeki adreslerle açıkça eşleşen kuralları analiz eder. |
+| `--exceptions` | | Bulgulardan çıkarılacak kabul edilen riskler YAML dosyası. Verilmezse varsa `exceptions.yaml` yüklenir. |
+| `--vdom` | | İç içe yedekte tek bir VDOM analiz eder. Varsayılan: `root`. |
+| `--remediation` | | Raporun yanına FortiOS CLI düzeltme betiği yazar. |
 | `--verbose` | `-v` | Ayrıntılı log. |
 
 ### Gelişmiş kullanım örnekleri
@@ -198,7 +317,31 @@ forticheck analyze -c fw.conf --rules custom_rules.yaml
 
 # Sadece medium ve üzeri bulgular
 forticheck analyze -c fw.conf --min-severity medium
+
+# Seçilen sunucular için çift yönlü analiz; isteğe bağlı olarak yalnızca bu kurallar
+forticheck analyze -c fw.conf --targets targets.example.txt
+forticheck analyze -c fw.conf --targets targets.example.txt --only-target
+
+# Kabul edilen riskleri çıkar ve düzeltme betiği yaz
+forticheck analyze -c fw.conf --exceptions accepted_risks.example.yaml --remediation
+
+# Çok VDOM yedekte tek VDOM puanla
+forticheck analyze -c multi-vdom.conf --vdom branch
 ```
+
+### Bulguları inceleme
+
+HTML raporundaki **Findings by Category** grafiğinde çubuk uzunluğu bulgu sayısını, renkler önem düzeylerini gösterir. Bir kategori veya önem kartı seçip bulguları kimlik, politika, bölge veya metinle daraltabilirsiniz. **Reset** tarayıcı filtrelerini temizler. Yazdırırken bulgu listesinde yalnızca seçiminize uyan kayıtlar yer alır.
+
+`--min-severity` dışa aktarılan bulguları sınırlar. Cihaz ve CIS puanları ile yönetici özetindeki sayılar tüm değerlendirmeye aittir. JSON çıktısında `finding_summary.unfiltered_counts` tüm bulguları, `severity_counts` ve `categories` ise dışa aktarılan bulguları özetler.
+
+### Politika değişikliklerini karşılaştırma
+
+```bash
+forticheck diff --before eski.conf --after yeni.conf -o fark.json
+```
+
+`diff` politikaları VDOM ve politika kimliğine göre eşleştirir. Ad, açıklama, zamanlama, adres hariç tutma, profil atamaları ve çözümlenmiş adres veya servis içeriklerindeki değişiklikleri de gösterir. `relative_position`, iki dosyada da bulunan politikalar arasındaki sırayı 1’den başlayarak verir. Araya tek bir politika eklemek diğerlerini değişmiş göstermez. Nesne adı aynı kalsa da çözülen ağ veya port değişirse politika değişmiş sayılır.
 
 ### Özel Bölge Güvenlik Seviyeleri (`guven_seviyeleri.yaml`)
 
@@ -221,9 +364,11 @@ Oluşturulan HTML rapor şunları içerir:
 - **Detaylı Bulgular:** Her sorun için aksiyon alınabilir düzeltme önerileri.
 - **VPN & Kullanıcı Denetimi:** Uzaktan erişim güvenliği için özel bölümler.
 
+Açık temalı rapor, grafikler ve gezinme menüsüyle birlikte tek bir HTML dosyasında çevrimdışı çalışır. Halka grafiğin bir dilimini seçerek ilgili bulgulara gidebilirsiniz. **Print report** düğmesi tarayıcının yazdırma ve PDF kaydetme seçeneklerini açar. İndirilen PDF, aynı HTML raporundan yazdırılır; bölümler, bulgular ve teknik ayrıntılar HTML ile aynıdır.
+
 ![FortiCheck Rapor Özeti](img/sample.png)
 
-| Yönetici Özeti & Risk Paneli | Bölge Erişim Matrisi | CIS Uyumluluk |
+| Filtrelenmiş bulgular | Bölge Erişim Matrisi | CIS Uyumluluk |
 |------------------------------|----------------------|---------------|
 | ![Rapor Örneği](img/sample2.png) | ![Bölge Haritası](img/zone.png) | ![CIS Benchmark](img/cis.png) |
 

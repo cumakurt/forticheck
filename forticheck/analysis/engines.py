@@ -143,9 +143,14 @@ class EastWestAnalyzer:
         findings: list[Finding] = []
         exposure_matrix: dict[str, dict[str, list[str]]] = {}
 
+        referenced = set()
+        for policy in device.all_policies:
+            if policy.enabled:
+                referenced.update(policy.source_zones)
+                referenced.update(policy.destination_zones)
         internal_zones = [
             n for n in graph.get_all_zone_nodes()
-            if graph.get_trust_level(n) >= 20  # Exclude Internet
+            if graph.get_trust_level(n) >= 20 and (n in referenced or graph.get_outgoing_policies(n) or graph.get_incoming_policies(n))
         ]
 
         for src in internal_zones:
@@ -297,7 +302,7 @@ class BasicPolicyAnalyzer:
                     ))
 
             # 3) Security profile gap (for ACCEPT rules)
-            if not policy.security_profiles.has_any:
+            if not policy.utm_enabled or not policy.security_profiles.has_any:
                 findings.append(Finding(
                     id=f"NO-PROFILE-{policy.id}",
                     category=FindingCategory.SECURITY_PROFILE_GAP,

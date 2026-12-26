@@ -41,7 +41,7 @@ end
     findings, score = analyzer.analyze(parser)
     assert score >= 0 and score <= 100
     # More passed checks => higher score
-    assert len(findings) < 10
+    assert len(findings) < 40
 
 
 def test_cis_handles_invalid_timeout_and_reports_interface_name() -> None:

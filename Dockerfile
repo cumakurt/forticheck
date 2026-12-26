@@ -14,12 +14,19 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /workspace
 
+# Chromium prints the HTML report to PDF.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV FORTICHECK_CHROMIUM=/usr/bin/chromium
+
 # Install package and dependencies
 COPY pyproject.toml .
 COPY forticheck/ forticheck/
 COPY README.md LICENSE ./
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . && mkdir -p /data && chown 10001:10001 /data
 
 # Default: run forticheck; override with full command (e.g. forticheck analyze -c ...)
 ENTRYPOINT ["forticheck"]

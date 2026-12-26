@@ -3,961 +3,82 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="{{ logo }}">
   <title>{{ report_title }} — {{ device_hostname }}</title>
   <meta name="description" content="FortiGate Firewall Security Assessment Report for {{ device_hostname }} - Configuration security analysis">
-  <style>
-    /* ============================================================
-       FortiCheck Report — NSC-Inspired Orange-Dominant Theme
-       Professional Security Assessment Report
-       ============================================================ */
-    :root {
-      --bg-primary: #0f0f12;
-      --bg-secondary: #1a1a1f;
-      --bg-tertiary: #252530;
-      --bg-card: #1e1e24;
-      --text-primary: #f5f5f7;
-      --text-secondary: #b0b0b8;
-      --text-muted: #6b6b75;
-
-      /* Orange-dominant accent palette (NSC-inspired) */
-      --orange-primary: #ff6b00;
-      --orange-bright: #ff8533;
-      --orange-accent: #e85d04;
-      --orange-dark: #d35400;
-      --orange-glow: rgba(255, 107, 0, 0.2);
-      --accent: var(--orange-primary);
-
-      --critical: #e53935;
-      --critical-bg: rgba(229, 57, 53, 0.12);
-      --high: var(--orange-primary);
-      --high-bg: rgba(255, 107, 0, 0.12);
-      --medium: #ffb74d;
-      --medium-bg: rgba(255, 183, 77, 0.12);
-      --low: #42a5f5;
-      --low-bg: rgba(66, 165, 245, 0.12);
-      --info: #78909c;
-      --info-bg: rgba(120, 144, 156, 0.12);
-      --success: #26a69a;
-      --success-bg: rgba(38, 166, 154, 0.12);
-
-      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
-      --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
-      --radius: 10px;
-      --shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
-      --transition: all 0.25s ease;
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    html, body { width: 100%; min-width: 100%; overflow-x: auto; }
-    html { scroll-behavior: smooth; }
-
-    body {
-      font-family: var(--font-sans);
-      background: var(--bg-primary);
-      color: var(--text-primary);
-      line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .container { width: 100%; max-width: 100%; margin: 0 auto; padding: 0 32px; }
-    .main-content { min-height: 100vh; width: 100%; }
-
-    /* ===== Sticky Header ===== */
-    .report-header {
-      background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-tertiary) 100%);
-      border-bottom: 3px solid var(--orange-primary);
-      padding: 28px 0;
-      margin-bottom: 40px;
-      box-shadow: var(--shadow);
-      position: sticky;
-      top: 0;
-      z-index: 100;
-    }
-
-    .header-content {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 24px;
-    }
-
-    .header-left h1 {
-      font-size: 26px;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      margin-bottom: 6px;
-      color: var(--orange-primary);
-    }
-
-    .header-left .subtitle {
-      color: var(--text-secondary);
-      font-size: 14px;
-    }
-
-    .header-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 28px;
-    }
-
-    .stat-item {
-      display: flex;
-      flex-direction: column;
-      text-align: center;
-    }
-
-    .stat-label {
-      font-size: 10px;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      font-weight: 600;
-      letter-spacing: 1px;
-    }
-
-    .stat-value {
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text-primary);
-      font-family: var(--font-mono);
-    }
-
-    /* ===== Action Bar ===== */
-    .action-bar {
-      display: flex;
-      gap: 12px;
-      margin-bottom: 32px;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      padding: 10px 20px;
-      border-radius: var(--radius);
-      font-weight: 600;
-      font-size: 13px;
-      cursor: pointer;
-      border: none;
-      transition: var(--transition);
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .btn-primary {
-      background: var(--orange-primary);
-      color: #fff;
-    }
-    .btn-primary:hover {
-      background: var(--orange-bright);
-      transform: translateY(-2px);
-      box-shadow: 0 4px 15px var(--orange-glow);
-    }
-
-    .btn-secondary {
-      background: var(--bg-tertiary);
-      color: var(--text-primary);
-      border: 1px solid var(--orange-primary);
-    }
-    .btn-secondary:hover {
-      background: var(--orange-glow);
-      color: var(--orange-primary);
-    }
-
-    /* ===== Table of Contents ===== */
-    .toc-section {
-      background: var(--bg-card);
-      border: 1px solid rgba(255, 107, 0, 0.3);
-      border-radius: var(--radius);
-      padding: 24px;
-      margin-bottom: 32px;
-      box-shadow: var(--shadow);
-    }
-
-    .toc-section h2 {
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--orange-primary);
-      margin-bottom: 20px;
-      padding-bottom: 12px;
-      border-bottom: 2px solid var(--orange-primary);
-    }
-
-    .toc-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-      gap: 12px;
-    }
-
-    .toc-link {
-      display: block;
-      padding: 12px 16px;
-      background: var(--bg-tertiary);
-      border-radius: 8px;
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 14px;
-      font-weight: 500;
-      transition: var(--transition);
-      border-left: 3px solid transparent;
-    }
-
-    .toc-link:hover {
-      background: var(--orange-glow);
-      color: var(--orange-primary);
-      border-left-color: var(--orange-primary);
-    }
-
-    /* ===== Executive Summary ===== */
-    .executive-summary {
-      background: linear-gradient(145deg, var(--bg-card) 0%, var(--bg-tertiary) 100%);
-      border: 1px solid rgba(255, 107, 0, 0.25);
-      border-radius: var(--radius);
-      padding: 32px;
-      margin-bottom: 32px;
-      box-shadow: var(--shadow);
-    }
-
-    .executive-summary h2 {
-      font-size: 22px;
-      font-weight: 800;
-      color: var(--orange-primary);
-      margin-bottom: 24px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .exec-risk-banner {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      padding: 20px 24px;
-      background: var(--bg-primary);
-      border-radius: var(--radius);
-      margin-bottom: 24px;
-      border-left: 5px solid var(--orange-primary);
-    }
-
-    .exec-risk-level {
-      font-size: 24px;
-      font-weight: 800;
-      color: var(--orange-primary);
-    }
-
-    .exec-risk-desc {
-      color: var(--text-secondary);
-      font-size: 15px;
-      line-height: 1.6;
-    }
-
-    .exec-metrics {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 20px;
-      margin-top: 20px;
-    }
-
-    .exec-metric {
-      text-align: center;
-      padding: 16px;
-      background: var(--bg-secondary);
-      border-radius: 8px;
-      border: 1px solid rgba(255, 107, 0, 0.2);
-      cursor: pointer;
-      transition: var(--transition);
-    }
-
-    .exec-metric:hover {
-      border-color: var(--orange-primary);
-      background: var(--orange-glow);
-    }
-
-    .exec-metric .value {
-      font-size: 42px;
-      font-weight: 800;
-      font-family: var(--font-mono);
-      color: var(--orange-primary);
-    }
-
-    .exec-metric .label {
-      font-size: 11px;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      margin-top: 4px;
-      letter-spacing: 0.5px;
-    }
-
-    /* ===== Dashboard Grid ===== */
-    .dashboard-grid {
-      display: grid;
-      grid-template-columns: 280px 1fr;
-      gap: 24px;
-      margin-bottom: 32px;
-    }
-
-    @media (max-width: 900px) {
-      .dashboard-grid { grid-template-columns: 1fr; }
-    }
-
-    .risk-card {
-      background: linear-gradient(160deg, var(--bg-card) 0%, var(--bg-tertiary) 100%);
-      border: 2px solid var(--orange-primary);
-      border-radius: var(--radius);
-      padding: 36px;
-      text-align: center;
-      box-shadow: var(--shadow);
-      transition: var(--transition);
-    }
-
-    .risk-card:hover {
-      transform: translateY(-4px);
-      box-shadow: 0 8px 30px var(--orange-glow);
-    }
-
-    .risk-score-large {
-      font-size: 72px;
-      font-weight: 800;
-      line-height: 1;
-      margin-bottom: 8px;
-      font-family: var(--font-mono);
-    }
-
-    .risk-label {
-      color: var(--text-muted);
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-    }
-
-    .severity-grid {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 14px;
-    }
-
-    .severity-card {
-      background: var(--bg-card);
-      border: 1px solid var(--bg-tertiary);
-      border-radius: var(--radius);
-      padding: 20px;
-      text-align: center;
-      transition: var(--transition);
-      cursor: pointer;
-    }
-
-    .severity-card:hover {
-      border-color: var(--orange-primary);
-      background: var(--orange-glow);
-      transform: scale(1.02);
-    }
-
-    .severity-card .count {
-      font-size: 52px;
-      font-weight: 800;
-      line-height: 1;
-    }
-
-    .severity-card .label {
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-top: 6px;
-    }
-
-    .severity-card.critical { border-top: 4px solid var(--critical); }
-    .severity-card.high { border-top: 4px solid var(--high); }
-    .severity-card.medium { border-top: 4px solid var(--medium); }
-    .severity-card.low { border-top: 4px solid var(--low); }
-    .severity-card.info { border-top: 4px solid var(--info); }
-
-    .severity-card.critical .count { color: var(--critical); }
-    .severity-card.high .count { color: var(--high); }
-    .severity-card.medium .count { color: var(--medium); }
-    .severity-card.low .count { color: var(--low); }
-    .severity-card.info .count { color: var(--info); }
-
-    /* ===== Section Common ===== */
-    .section {
-      margin-bottom: 32px;
-      background: var(--bg-card);
-      border: 1px solid var(--bg-tertiary);
-      border-radius: var(--radius);
-      overflow: hidden;
-      box-shadow: var(--shadow);
-      transition: var(--transition);
-    }
-
-    .section:hover {
-      border-color: rgba(255, 107, 0, 0.3);
-    }
-
-    .section-header {
-      padding: 18px 24px;
-      background: linear-gradient(90deg, var(--bg-tertiary) 0%, var(--bg-secondary) 100%);
-      border-bottom: 2px solid var(--orange-primary);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      cursor: pointer;
-      user-select: none;
-      transition: var(--transition);
-    }
-
-    .section-header:hover {
-      background: linear-gradient(90deg, rgba(255, 107, 0, 0.08) 0%, var(--bg-tertiary) 100%);
-    }
-
-    .section-header h2 {
-      font-size: 17px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      color: var(--text-primary);
-    }
-
-    .section-header h2 .icon { color: var(--orange-primary); }
-
-    .badge {
-      background: var(--bg-primary);
-      border: 1px solid var(--orange-primary);
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 11px;
-      color: var(--orange-primary);
-      font-weight: 600;
-    }
-
-    .section-body { padding: 0; }
-    .section-content { padding: 24px; }
-    .section.collapsed .section-body { display: none; }
-
-    .section-header .toggle {
-      color: var(--orange-primary);
-      font-size: 12px;
-      font-weight: 600;
-      padding: 6px 14px;
-      background: rgba(255, 107, 0, 0.15);
-      border-radius: 6px;
-      transition: var(--transition);
-    }
-
-    .section-header .toggle:hover { background: var(--orange-glow); }
-
-    /* ===== Data Table ===== */
-    .data-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .data-table th {
-      text-align: left;
-      padding: 14px 18px;
-      font-size: 11px;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      border-bottom: 2px solid var(--orange-primary);
-      background: var(--bg-tertiary);
-      font-weight: 700;
-      letter-spacing: 0.5px;
-    }
-
-    .data-table td {
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--bg-tertiary);
-      font-size: 13px;
-      vertical-align: top;
-      color: var(--text-secondary);
-    }
-
-    .data-table tr:last-child td { border-bottom: none; }
-    .data-table tr:hover { background: rgba(255, 107, 0, 0.05); }
-
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-
-    .status-badge.enable { background: var(--success-bg); color: var(--success); }
-    .status-badge.disable { background: var(--critical-bg); color: var(--critical); }
-
-    /* ===== Findings ===== */
-    .finding-row {
-      display: grid;
-      grid-template-columns: 100px 60px 1fr 180px;
-      gap: 20px;
-      padding: 20px 24px;
-      border-bottom: 1px solid var(--bg-tertiary);
-      align-items: start;
-      transition: var(--transition);
-    }
-
-    .finding-row:last-child { border-bottom: none; }
-    .finding-row:hover { background: rgba(255, 107, 0, 0.04); }
-
-    .sev-badge {
-      padding: 6px 12px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      width: 88px;
-      text-align: center;
-    }
-
-    .sev-badge.critical { background: var(--critical); color: #fff; }
-    .sev-badge.high { background: var(--high); color: #fff; }
-    .sev-badge.medium { background: var(--medium); color: #000; }
-    .sev-badge.low { background: var(--low); color: #fff; }
-    .sev-badge.info { background: var(--info); color: #fff; }
-
-    .finding-content h3 {
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--text-primary);
-      margin-bottom: 6px;
-    }
-
-    .finding-desc {
-      font-size: 13px;
-      color: var(--text-secondary);
-      margin-bottom: 10px;
-      line-height: 1.5;
-    }
-
-    .remediation {
-      background: var(--success-bg);
-      border: 1px solid rgba(38, 166, 154, 0.4);
-      border-radius: 8px;
-      padding: 12px 16px;
-      font-size: 13px;
-      color: var(--text-secondary);
-      margin-top: 10px;
-      line-height: 1.5;
-    }
-
-    .remediation strong {
-      color: var(--success);
-      font-weight: 700;
-      margin-right: 8px;
-    }
-
-    .tag {
-      display: inline-block;
-      padding: 3px 10px;
-      border-radius: 6px;
-      font-size: 10px;
-      font-weight: 600;
-      background: var(--bg-tertiary);
-      border: 1px solid rgba(255, 107, 0, 0.4);
-      color: var(--orange-primary);
-      margin-right: 6px;
-      margin-top: 4px;
-      text-transform: uppercase;
-    }
-
-    /* ===== Attack Path Visualization ===== */
-    .attack-path-card {
-      background: var(--bg-tertiary);
-      border: 1px solid rgba(255, 107, 0, 0.3);
-      border-radius: var(--radius);
-      padding: 20px;
-      margin-bottom: 16px;
-      transition: var(--transition);
-    }
-
-    .attack-path-card:hover {
-      border-color: var(--orange-primary);
-      box-shadow: 0 4px 20px var(--orange-glow);
-    }
-
-    .attack-path-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 16px;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-
-    .attack-path-id {
-      font-family: var(--font-mono);
-      font-weight: 700;
-      color: var(--orange-primary);
-      font-size: 14px;
-    }
-
-    .attack-path-risk {
-      font-weight: 700;
-      font-size: 18px;
-      font-family: var(--font-mono);
-    }
-
-    .attack-path-flow {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-size: 14px;
-      color: var(--text-secondary);
-      padding: 12px;
-      background: var(--bg-primary);
-      border-radius: 8px;
-      margin-top: 12px;
-    }
-
-    .attack-path-flow .zone {
-      font-weight: 600;
-      color: var(--orange-primary);
-      padding: 4px 10px;
-      background: rgba(255, 107, 0, 0.15);
-      border-radius: 6px;
-    }
-
-    .attack-path-flow .arrow {
-      color: var(--text-muted);
-      font-size: 18px;
-    }
-
-    /* ===== Zone Heatmap ===== */
-    .heatmap-container {
-      overflow-x: auto;
-      padding: 20px 0;
-    }
-
-    .heatmap-table {
-      border-collapse: collapse;
-      min-width: 400px;
-      margin: 0 auto;
-    }
-
-    .heatmap-table th,
-    .heatmap-table td {
-      padding: 10px 14px;
-      text-align: center;
-      font-size: 12px;
-      font-family: var(--font-mono);
-      border: 1px solid var(--bg-tertiary);
-    }
-
-    .heatmap-table th {
-      background: var(--bg-tertiary);
-      color: var(--orange-primary);
-      font-weight: 700;
-    }
-
-    .heatmap-cell {
-      min-width: 50px;
-      height: 44px;
-      border-radius: 4px;
-      font-weight: 600;
-      color: #fff;
-      text-shadow: 0 1px 2px rgba(0,0,0,0.5);
-      transition: var(--transition);
-      cursor: help;
-    }
-
-    .heatmap-cell:hover {
-      transform: scale(1.08);
-      z-index: 1;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-    }
-
-    .heatmap-cell.empty { background: var(--bg-tertiary); color: var(--text-muted); }
-    .heatmap-cell.low { background: #2e7d32; }
-    .heatmap-cell.med { background: var(--orange-dark); }
-    .heatmap-cell.high { background: var(--critical); }
-
-    /* ===== Action Items ===== */
-    .action-item {
-      display: flex;
-      gap: 20px;
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--bg-tertiary);
-      align-items: flex-start;
-      transition: var(--transition);
-    }
-
-    .action-item:last-child { border-bottom: none; }
-    .action-item:hover { background: rgba(255, 107, 0, 0.05); }
-
-    .action-priority {
-      width: 36px;
-      height: 36px;
-      background: var(--orange-primary);
-      color: #fff;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 14px;
-      flex-shrink: 0;
-    }
-
-    .action-content { flex: 1; }
-    .action-content h4 { font-size: 14px; margin-bottom: 6px; color: var(--text-primary); }
-    .action-content p { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
-
-    /* ===== Footer ===== */
-    footer {
-      text-align: center;
-      padding: 40px 24px;
-      color: var(--text-muted);
-      font-size: 12px;
-      border-top: 2px solid var(--orange-primary);
-      margin-top: 48px;
-      background: var(--bg-secondary);
-    }
-
-    /* ===== Scroll to Top Button ===== */
-    .scroll-to-top {
-      position: fixed;
-      bottom: 28px;
-      right: 28px;
-      width: 52px;
-      height: 52px;
-      background: var(--orange-primary);
-      color: #fff;
-      border: none;
-      border-radius: 50%;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24px;
-      box-shadow: 0 4px 20px var(--orange-glow);
-      z-index: 999;
-      opacity: 0;
-      visibility: hidden;
-      transition: var(--transition);
-    }
-
-    .scroll-to-top.visible {
-      opacity: 1;
-      visibility: visible;
-    }
-
-    .scroll-to-top:hover {
-      background: var(--orange-bright);
-      transform: translateY(-4px);
-      box-shadow: 0 8px 30px var(--orange-glow);
-    }
-
-    .scroll-to-top:active {
-      transform: translateY(-2px);
-    }
-
-    @media print {
-      .report-header { position: static; }
-      .action-bar, .toc-section, .scroll-to-top { display: none !important; }
-      .section.collapsed .section-body { display: block !important; }
-      body { background: #fff; color: #111; }
-      .section { break-inside: avoid; }
-    }
-  </style>
+  <style>{% include "styles.html" %}</style>
 </head>
 <body>
-
-  <header class="report-header">
-    <div class="container header-content">
-      <div class="header-left">
-        <h1>FortiCheck Security Report</h1>
-        <p class="subtitle">FortiGate Firewall Configuration Security Assessment — {{ device_hostname }}</p>
-      </div>
-      <div class="header-stats">
-        <div class="stat-item">
-          <span class="stat-label">Device</span>
-          <span class="stat-value">{{ device_hostname }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Firmware</span>
-          <span class="stat-value">{{ firmware_version }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Policies</span>
-          <span class="stat-value">{{ total_policies }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Interfaces</span>
-          <span class="stat-value">{{ total_interfaces }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Zones</span>
-          <span class="stat-value">{{ total_zones }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Findings</span>
-          <span class="stat-value">{{ total_findings }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">Analysis Date</span>
-          <span class="stat-value" style="font-size:14px;">{{ analysis_timestamp }}</span>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <main class="container main-content">
-
-    <div class="action-bar">
-      <button class="btn btn-primary" onclick="window.print()">Print Report</button>
-      <a href="#executive-summary" class="btn btn-secondary">Executive Summary</a>
-      <a href="#findings" class="btn btn-secondary">View Findings</a>
-      <a href="#" class="btn btn-secondary" onclick="scrollToTop(); return false;">Scroll to Top</a>
-      <button class="btn btn-secondary" onclick="expandAllSections()">Expand All</button>
-      <button class="btn btn-secondary" onclick="collapseAllSections()">Collapse All</button>
-      {% if total_findings > 0 %}
-      <div class="search-box" style="flex:1;max-width:280px;">
-        <input type="text" id="findingsSearch" placeholder="Search findings..." oninput="filterFindings(this.value)"
-          style="width:100%;padding:10px 16px;border-radius:var(--radius);border:1px solid var(--orange-primary);background:var(--bg-tertiary);color:var(--text-primary);font-size:14px;">
-      </div>
-      {% endif %}
-    </div>
-
-    <!-- Table of Contents -->
-    <section class="toc-section" id="toc">
-      <h2><span aria-hidden="true">📑</span> Report Contents</h2>
-      <div class="toc-grid">
-        <a href="#executive-summary" class="toc-link">Executive Summary</a>
-        <a href="#dashboard" class="toc-link">Risk Dashboard</a>
-        <a href="#action-items" class="toc-link">Recommended Actions</a>
-        {% if attack_paths %}
-        <a href="#attack-paths" class="toc-link">Attack Path Analysis</a>
-        {% endif %}
-        {% if zone_names %}
-        <a href="#zone-heatmap" class="toc-link">Zone Exposure Matrix</a>
-        {% endif %}
-        {% if zones %}
-        <a href="#zones-overview" class="toc-link">Security Zones</a>
-        {% endif %}
-        {% if interfaces %}
-        <a href="#interfaces" class="toc-link">Network Interfaces</a>
-        {% endif %}
-        {% if admin_users %}
-        <a href="#admins" class="toc-link">Administrators</a>
-        {% endif %}
-        {% if vpn_tunnels %}
-        <a href="#vpn" class="toc-link">VPN Tunnels</a>
-        {% endif %}
-        <a href="#cis" class="toc-link">CIS Benchmark</a>
-        <a href="#findings" class="toc-link">Security Findings</a>
-      </div>
-    </section>
-
-    <!-- Executive Summary -->
-    <section class="executive-summary" id="executive-summary">
-      <h2><span aria-hidden="true">📋</span> Executive Summary</h2>
-      <div class="exec-risk-banner">
-        <div class="exec-risk-level">{{ executive_summary.risk_level }} Risk</div>
-        <div class="exec-risk-desc">{{ executive_summary.risk_description }}</div>
-      </div>
-      <div class="exec-metrics">
-        <div class="exec-metric" role="button" tabindex="0" onclick="scrollToSection('dashboard')" onkeydown="if(event.key==='Enter')scrollToSection('dashboard')" title="View Risk Dashboard">
-          <div class="value" style="color:{% if executive_summary.device_risk_score >= 70 %}var(--critical){% elif executive_summary.device_risk_score >= 40 %}var(--orange-primary){% else %}var(--success){% endif %}">{{ executive_summary.device_risk_score }}</div>
-          <div class="label">Device Risk Score</div>
-        </div>
-        <div class="exec-metric" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('critical')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('critical')" title="View Critical findings">
-          <div class="value">{{ executive_summary.critical_count }}</div>
-          <div class="label">Critical Findings</div>
-        </div>
-        <div class="exec-metric" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('high')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('high')" title="View High findings">
-          <div class="value">{{ executive_summary.high_count }}</div>
-          <div class="label">High Severity</div>
-        </div>
-        <div class="exec-metric" role="button" tabindex="0" onclick="scrollToSection('attack-paths')" onkeydown="if(event.key==='Enter')scrollToSection('attack-paths')" title="View Attack Paths">
-          <div class="value">{{ executive_summary.attack_path_count }}</div>
-          <div class="label">Attack Paths</div>
-        </div>
-        <div class="exec-metric" role="button" tabindex="0" onclick="scrollToSection('cis')" onkeydown="if(event.key==='Enter')scrollToSection('cis')" title="View CIS Benchmark">
-          <div class="value" style="color:{% if executive_summary.cis_score >= 80 %}var(--success){% elif executive_summary.cis_score >= 50 %}var(--medium){% else %}var(--critical){% endif %}">{{ executive_summary.cis_score }}%</div>
-          <div class="label">CIS Compliance</div>
-        </div>
-      </div>
-      {% if next_gen_insights %}
-      <div style="margin-top:24px;padding:16px;background:var(--bg-primary);border-radius:var(--radius);border-left:4px solid var(--orange-primary);">
-        <div style="font-size:14px;font-weight:700;color:var(--orange-primary);margin-bottom:12px;"><span aria-hidden="true">📐</span> Security Intent & Behavior Insights</div>
-        <ul style="margin:0;padding-left:20px;color:var(--text-secondary);font-size:13px;line-height:1.8;">
-          {% for insight in next_gen_insights %}
-          <li><strong style="color:var(--text-primary);">{{ insight.message }}</strong> — {{ insight.count }} finding(s)</li>
-          {% endfor %}
-        </ul>
-        <div style="margin-top:12px;font-size:12px;color:var(--text-muted);">Segmentation effectiveness: {{ (segmentation_effectiveness * 100) | default(0) | round(0) }}% · Hidden transitive paths: {{ transitive_access_count | default(0) }}</div>
-      </div>
-      {% endif %}
-    </section>
-
-    <!-- Dashboard -->
-    <div class="dashboard-grid" id="dashboard">
-      <div class="risk-card">
-        <div class="risk-score-large" style="color: {{ device_risk_score | score_color }}">{{ device_risk_score }}</div>
-        <div class="risk-label"><span aria-hidden="true">📊</span> Overall Risk Score</div>
-        <p style="font-size:12px;color:var(--text-muted);margin-top:12px;">0 = Low risk, 100 = Critical exposure</p>
-      </div>
-      <div class="severity-grid">
-        <div class="severity-card critical" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('critical')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('critical')" title="View Critical findings">
-          <div class="count">{{ severity_counts.critical }}</div>
-          <div class="label"><span aria-hidden="true">🚨</span> Critical</div>
-        </div>
-        <div class="severity-card high" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('high')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('high')" title="View High findings">
-          <div class="count">{{ severity_counts.high }}</div>
-          <div class="label"><span aria-hidden="true">🔺</span> High</div>
-        </div>
-        <div class="severity-card medium" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('medium')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('medium')" title="View Medium findings">
-          <div class="count">{{ severity_counts.medium }}</div>
-          <div class="label"><span aria-hidden="true">⚠️</span> Medium</div>
-        </div>
-        <div class="severity-card low" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('low')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('low')" title="View Low findings">
-          <div class="count">{{ severity_counts.low }}</div>
-          <div class="label"><span aria-hidden="true">📉</span> Low</div>
-        </div>
-        <div class="severity-card info" role="button" tabindex="0" onclick="scrollToFindingsBySeverity('info')" onkeydown="if(event.key==='Enter')scrollToFindingsBySeverity('info')" title="View Info findings">
-          <div class="count">{{ severity_counts.info }}</div>
-          <div class="label"><span aria-hidden="true">📌</span> Info</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Prioritized Action Items -->
-    {% if action_items %}
-    <div class="section" id="action-items">
+  {% include 'overview.html' %}
+  {% if m and not m.backup.reliable %}<p class="scope">Backup verification failed. See Management before using these results.</p>{% endif %}
+  <div class="analysis-grid">
+    {% if category_stats %}
+    <section class="section" id="categories">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🎯</span> Recommended Action Items</h2>
-        <span class="toggle">Toggle</span>
+        <h2>Findings by category</h2><span class="badge">{{ category_stats|length }} {{ "categories" if category_stats|length != 1 else "category" }}</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
-          <p style="color:var(--text-secondary);margin-bottom:20px;font-size:14px;">Prioritized remediation steps based on risk score. Address high-priority items first to improve security posture.</p>
-          {% for item in action_items %}
-          <div class="action-item">
-            <div class="action-priority">{{ item.priority }}</div>
-            <div class="action-content">
-              <h4>{{ item.title }} <span class="tag">{{ item.severity }}</span></h4>
-              <p>{{ item.remediation }}</p>
-            </div>
+          <div class="chart-key">
+            {% for level in severity_counts %}
+            <span><i style="background:var(--{{ level }})"></i>{{ level | title }}</span>
+            {% endfor %}
           </div>
+          {% for cat in category_stats %}
+          {% if loop.index == 9 %}<details><summary>Show {{ category_stats|length - 8 }} more categories</summary>{% endif %}
+          <button type="button" class="category" data-key="{{ cat.key }}">
+            <span>{{ cat.name | category_label }}</span>
+            <span class="track">
+              {% for level, amount in cat.severities.items() if amount %}
+              <span class="segment" title="{{ level | title }} · {{ amount }}"
+                    style="background:var(--{{ level }}); width:{{ (100 * amount / category_stats[0].count) | round(4) }}%">
+                <span class="sr-only">{{ level }} {{ amount }}</span>
+              </span>
+              {% endfor %}
+            </span>
+            <b>{{ cat.count }}</b>
+          </button>
           {% endfor %}
+          {% if category_stats|length > 8 %}</details>{% endif %}
+          <p class="chart-hint screen-only">Select a category to view its findings. Bar lengths show counts relative to the largest category.</p>
         </div>
       </div>
-    </div>
+    </section>
     {% endif %}
+
+    <section class="panel indicators">
+      <h2>Assessment metrics</h2>
+      {% for label, value, color in [('CIS compliance', cis_score, 'accent'), ('Segmentation effectiveness', (segmentation_effectiveness * 100)|round(1), 'teal')] %}
+      <div class="metric">
+        <div>{{ label }}<strong>{{ value }}%</strong></div>
+        <div class="track"><span style="width:{{ [0, [value, 100]|min]|max }}%;background:var(--{{ color }})"></span></div>
+      </div>
+      {% endfor %}
+      <div class="pair">
+        <div><strong>{{ attack_paths|length }}</strong>Attack paths</div>
+        <div><strong>{{ transitive_access_count }}</strong>Transitive paths</div>
+      </div>
+      {% if next_gen_insights %}
+      <h3>Key observations</h3>
+      <ul>
+        {% for insight in next_gen_insights %}
+        <li>{{ insight.message }} <b title="Findings">{{ insight.count }}</b></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+  </div>
+
+    {% if m %}{% include 'management.html' %}{% endif %}
 
     <!-- Attack Paths -->
     {% if attack_paths %}
     <div class="section" id="attack-paths">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">⛓️</span> Attack Path Analysis</h2>
+        <h2>Attack path analysis</h2>
         <span class="badge">{{ attack_paths|length }} paths discovered</span>
-        <span class="toggle">Toggle</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
@@ -966,18 +87,18 @@
           <div class="attack-path-card">
             <div class="attack-path-header">
               <span class="attack-path-id">{{ path.id }}</span>
-              <span class="attack-path-risk" style="color:{% if path.risk_score >= 70 %}var(--critical){% elif path.risk_score >= 40 %}var(--orange-primary){% else %}var(--medium){% endif %}">{{ path.risk_score | round_score }}</span>
+              <span class="attack-path-risk" style="color:{% if path.risk_score >= 70 %}var(--red-text){% elif path.risk_score >= 40 %}var(--accent){% else %}var(--amber-text){% endif %}">{{ path.risk_score | round_score }}</span>
             </div>
             <div class="attack-path-flow">
               {% for hop in path.hops %}
               <span class="zone">{{ hop.source_zone }}</span>
-              {% if not loop.last %}<span class="arrow">→</span>{% endif %}
+              <span class="arrow">→</span>
               {% endfor %}
               <span class="zone">{{ path.end_zone }}</span>
             </div>
             {% if path.hops %}
             <details style="margin-top:12px;font-size:12px;">
-              <summary style="cursor:pointer;color:var(--orange-primary);font-weight:600;">View policy chain details</summary>
+              <summary style="cursor:pointer;color:var(--accent);font-weight:600;">View policy chain details</summary>
               <table class="data-table" style="margin-top:12px;">
                 <thead><tr><th>From Zone</th><th>To Zone</th><th>Policy ID</th><th>Services</th></tr></thead>
                 <tbody>
@@ -1007,12 +128,28 @@
     {% if zone_names and zone_matrix %}
     <div class="section" id="zone-heatmap">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🗺️</span> Zone-to-Zone Exposure Matrix</h2>
-        <span class="toggle">Toggle</span>
+        <h2>Zone-to-zone exposure matrix</h2>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
-          <p style="color:var(--text-secondary);margin-bottom:20px;font-size:14px;">Heatmap showing allowed traffic flow between security zones. Darker cells indicate more service exposure between zones. Use this to identify overly permissive segmentation.</p>
+          {% if compact_matrix %}
+          <p class="scope">{{ zone_names|length }} zones · Only pairs with recorded services are listed.</p>
+          <table class="data-table">
+            <thead><tr><th>From</th><th>To</th><th>Count</th><th>Services</th></tr></thead>
+            <tbody>
+              {% set state = namespace(empty=true) %}
+              {% for src, destinations in zone_matrix|dictsort(true) %}
+              {% for dst, services in destinations|dictsort(true) if services %}
+              {% set state.empty = false %}
+              <tr><td>{{ src }}</td><td>{{ dst }}</td><td>{{ services|length }}</td><td>{{ services|join(', ') }}</td></tr>
+              {% endfor %}
+              {% endfor %}
+              {% if state.empty %}<tr><td colspan="4">No services recorded.</td></tr>{% endif %}
+            </tbody>
+          </table>
+          {% else %}
+          <p class="chart-hint">Recorded services per zone pair · Green 1–3 · Orange 4–8 · Red 9 or more</p>
           <div class="heatmap-container">
             <table class="heatmap-table">
               <thead>
@@ -1028,9 +165,10 @@
                 <tr>
                   <th>{{ src }}</th>
                   {% for dst in zone_names %}
-                  {% set count = zone_matrix.get(src, {}).get(dst, []) | length %}
+                  {% set services = zone_matrix.get(src, {}).get(dst, []) %}
+                  {% set count = services | length %}
                   <td>
-                    <div class="heatmap-cell {% if count == 0 %}empty{% elif count <= 3 %}low{% elif count <= 8 %}med{% else %}high{% endif %}" title="{% if count > 0 %}{{ zone_matrix.get(src, {}).get(dst, [])[:8] | join(', ') }}{% if zone_matrix.get(src, {}).get(dst, []) | length > 8 %}...{% endif %}{% else %}No traffic{% endif %}">
+                    <div class="heatmap-cell {% if count == 0 %}empty{% elif count <= 3 %}low{% elif count <= 8 %}med{% else %}high{% endif %}" title="{% if count > 0 %}{{ services[:8] | join(', ') }}{% if count > 8 %}...{% endif %}{% else %}No services recorded{% endif %}">
                       {{ count }}
                     </div>
                   </td>
@@ -1040,6 +178,7 @@
               </tbody>
             </table>
           </div>
+          {% endif %}
         </div>
       </div>
     </div>
@@ -1049,9 +188,9 @@
     {% if zones %}
     <div class="section" id="zones-overview">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🏷️</span> Security Zones</h2>
+        <h2>Security zones</h2>
         <span class="badge">{{ zones|length }} zones</span>
-        <span class="toggle">Toggle</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
@@ -1068,7 +207,7 @@
               {% for zone in zones %}
               <tr>
                 <td><strong>{{ zone.name }}</strong></td>
-                <td><span class="tag" style="{% if zone.trust_level >= 70 %}color:var(--success);border-color:var(--success){% elif zone.trust_level >= 30 %}color:var(--orange-primary);border-color:var(--orange-primary){% else %}color:var(--critical);border-color:var(--critical){% endif %}">{{ zone.trust_level }}</span></td>
+                <td><span class="tag" style="{% if zone.trust_level >= 70 %}color:var(--success);border-color:var(--success){% elif zone.trust_level >= 30 %}color:var(--accent);border-color:var(--accent){% else %}color:var(--red-text);border-color:var(--red-text){% endif %}">{{ zone.trust_level }}</span></td>
                 <td style="font-family:var(--font-mono);font-size:12px;">{{ zone.interfaces }}</td>
               </tr>
               {% endfor %}
@@ -1083,9 +222,9 @@
     {% if interfaces %}
     <div class="section" id="interfaces">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🔌</span> Network Interfaces</h2>
+        <h2>Network interfaces</h2>
         <span class="badge">{{ interfaces|length }} interfaces</span>
-        <span class="toggle">Toggle</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
@@ -1120,18 +259,18 @@
     {% if admin_users %}
     <div class="section" id="admins">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">👤</span> System Administrators</h2>
+        <h2>System administrators</h2>
         <span class="badge">{{ admin_users|length }} admins</span>
-        <span class="toggle">Toggle</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
-        <div class="user-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;padding:24px;">
+        <div class="user-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%, 280px),1fr));gap:16px;padding:24px;">
           {% for user in admin_users %}
-          <div class="attack-path-card" style="border-left:4px solid {% if not user.two_factor %}var(--critical){% else %}var(--success){% endif %};">
+          <div class="attack-path-card" style="border-left:4px solid {% if not user.two_factor %}var(--red-text){% else %}var(--success){% endif %};">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
               <strong style="font-size:15px;">{{ user.name }}</strong>
               {% if not user.two_factor %}
-              <span class="tag" style="color:var(--critical);border-color:var(--critical);">NO MFA</span>
+              <span class="tag" style="color:var(--red-text);border-color:var(--red-text);">NO MFA</span>
               {% endif %}
             </div>
             <div style="font-size:12px;color:var(--text-secondary);">
@@ -1146,13 +285,13 @@
     </div>
     {% endif %}
 
-    <!-- VPN Tunnels -->
+    <!-- VPN tunnels -->
     {% if vpn_tunnels %}
     <div class="section" id="vpn">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🔐</span> VPN Tunnels</h2>
-        <span class="badge">{{ vpn_tunnels|length }} tunnels</span>
-        <span class="toggle">Toggle</span>
+        <h2>VPN tunnels</h2>
+        <span class="badge">{{ vpn_tunnels|length }} tunnel{{ "s" if vpn_tunnels|length != 1 }}</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
@@ -1176,9 +315,9 @@
                 <td style="font-size:12px;">Auth: {{ tunnel.phase1_auth }}<br>Enc: {{ tunnel.phase1_encryption | join(',') }}</td>
                 <td style="font-size:12px;">PFS: {{ tunnel.phase2_pfs }}<br>Enc: {{ tunnel.phase2_encryption | join(',') }}</td>
                 <td>
-                  {% if tunnel.has_weak_crypto %}<span class="tag" style="color:var(--critical);border-color:var(--critical);">WEAK CRYPTO</span>{% endif %}
-                  {% if not tunnel.has_pfs and not tunnel.is_dialup %}<span class="tag" style="color:var(--high);border-color:var(--high);">NO PFS</span>{% endif %}
-                  {% if tunnel.ike_version == '1' %}<span class="tag" style="color:var(--medium);border-color:var(--medium);">IKEv1</span>{% endif %}
+                  {% if tunnel.has_weak_crypto %}<span class="tag" style="color:var(--red-text);border-color:var(--red-text);">WEAK CRYPTO</span>{% endif %}
+                  {% if not tunnel.has_pfs and not tunnel.is_dialup %}<span class="tag" style="color:var(--orange-text);border-color:var(--orange-text);">NO PFS</span>{% endif %}
+                  {% if tunnel.ike_version == '1' %}<span class="tag" style="color:var(--amber-text);border-color:var(--amber-text);">IKEv1</span>{% endif %}
                   {% if not tunnel.has_weak_crypto and tunnel.has_pfs and tunnel.ike_version != '1' %}<span class="tag" style="color:var(--success);border-color:var(--success);">OK</span>{% endif %}
                 </td>
               </tr>
@@ -1193,18 +332,19 @@
     <!-- CIS Benchmark -->
     <div class="section" id="cis">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🏆</span> CIS Benchmark Compliance</h2>
-        <span class="badge" style="color:{% if cis_score >= 80 %}var(--success){% elif cis_score >= 50 %}var(--medium){% else %}var(--critical){% endif %}">{{ cis_score }}%</span>
-        <span class="toggle">Toggle</span>
+        <h2>CIS benchmark compliance</h2>
+        <span class="badge" style="color:{% if cis_score >= 80 %}var(--success){% elif cis_score >= 50 %}var(--amber-text){% else %}var(--red-text){% endif %}">{{ cis_score }}%</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
         <div class="section-content">
           <div style="display:flex;align-items:center;gap:24px;margin-bottom:24px;flex-wrap:wrap;">
-            <div style="font-size:44px;font-weight:800;line-height:1;color:{% if cis_score >= 80 %}var(--success){% elif cis_score >= 50 %}var(--medium){% else %}var(--critical){% endif %}">{{ cis_score }}%</div>
+            <div style="font-size:44px;font-weight:800;line-height:1;color:{% if cis_score >= 80 %}var(--success){% elif cis_score >= 50 %}var(--amber-text){% else %}var(--red-text){% endif %}">{{ cis_score }}%</div>
             <div style="color:var(--text-secondary);font-size:14px;max-width:500px;">
               Compliance score based on CIS FortiGate benchmark recommendations covering system settings, administrative access controls, logging configuration, and network service hardening.
             </div>
           </div>
+          {% if hidden_cis %}<p class="scope">{{ hidden_cis }} CIS finding(s) excluded by the severity filter.</p>{% endif %}
           {% if cis_findings %}
           <table class="data-table">
             <thead>
@@ -1223,39 +363,384 @@
                   <strong>{{ finding.title }}</strong>
                   <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">{{ finding.description }}</div>
                 </td>
-                <td><span class="tag" style="color:var(--critical);border-color:var(--critical);">FAIL</span></td>
+                <td><span class="tag" style="color:var(--red-text);border-color:var(--red-text);">FAIL</span></td>
                 <td><span class="sev-badge {{ finding.severity.value }}" style="font-size:10px;">{{ finding.severity.value }}</span></td>
               </tr>
               {% endfor %}
             </tbody>
           </table>
           <p style="margin-top:16px;font-size:13px;color:var(--text-secondary);">Remediation: Review each failed check and apply the recommended configuration changes from the CIS FortiGate benchmark documentation.</p>
-          {% else %}
+          {% elif cis_passed %}
           <div style="padding:20px;background:var(--success-bg);border:1px solid var(--success);border-radius:8px;color:var(--success);display:flex;align-items:center;gap:16px;">
             <div>
               <strong>All CIS Benchmark Checks Passed</strong><br>
               Configuration aligns with CIS FortiGate benchmark recommendations for system hardening.
             </div>
           </div>
+          {% elif not hidden_cis %}
+          <p>No CIS check details available.</p>
           {% endif %}
         </div>
       </div>
     </div>
 
-    <!-- Critical & High Findings -->
-    {% if findings_by_severity.critical or findings_by_severity.high %}
-    <div class="section" id="findings">
+    <div class="section" id="hardening">
       <div class="section-header" onclick="toggleSection(this)">
-        <h2><span class="icon" aria-hidden="true">🔴</span> Priority Findings (Critical & High)</h2>
-        <span class="badge">{{ findings_by_severity.critical|length + findings_by_severity.high|length }} items</span>
-        <span class="toggle">Toggle</span>
+        <h2>Control plane hardening</h2>
+        <span class="badge" style="color:{% if hardening_score >= 80 %}var(--success){% elif hardening_score >= 50 %}var(--amber-text){% else %}var(--red-text){% endif %}">{{ hardening_score }}%</span>
+        <span class="toggle">Hide</span>
       </div>
       <div class="section-body">
-        {% for finding in findings_by_severity.critical + findings_by_severity.high %}
-        <div class="finding-row finding-item" data-search-text="{{ (finding.title or '') | lower }} {{ (finding.description or '') | lower }} {{ (finding.category.value if finding.category else '') | lower }} {{ (finding.remediation or '') | lower }}">
+        <div class="section-content">
+          <div style="display:flex;align-items:center;gap:24px;margin-bottom:24px;flex-wrap:wrap;">
+            <div style="font-size:44px;font-weight:800;line-height:1;color:{% if hardening_score >= 80 %}var(--success){% elif hardening_score >= 50 %}var(--amber-text){% else %}var(--red-text){% endif %}">{{ hardening_score }}%</div>
+            <div style="color:var(--text-secondary);font-size:14px;max-width:560px;">
+              Control-plane score from administrator trust hosts, WAN management exposure, remote logging, SNMP, SSL-VPN, DoS and local-in policy, IPsec strength, VIP management ports, and inspection coverage.
+            </div>
+          </div>
+          {% if hardening.domains %}
+          <table class="data-table">
+            <thead><tr><th>Domain</th><th>Passed</th><th>Failed</th></tr></thead>
+            <tbody>
+              {% for domain in hardening.domains %}
+              <tr><td>{{ domain.name }}</td><td>{{ domain.passed }}</td><td>{{ domain.failed }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+          {% if hardening.controls %}
+          <h3>Failed controls</h3>
+          <table class="data-table">
+            <thead><tr><th>Control</th><th>Domain</th><th>Severity</th><th>Detail</th></tr></thead>
+            <tbody>
+              {% for item in hardening.controls if not item.passed %}
+              <tr>
+                <td>{{ item.title }}</td>
+                <td>{{ item.domain }}</td>
+                <td>{{ item.severity }}</td>
+                <td>{{ item.detail }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+          {% if hardening.interfaces %}
+          <h3>Interface management access</h3>
+          <table class="data-table">
+            <thead><tr><th>Interface</th><th>IP</th><th>WAN</th><th>Allow access</th></tr></thead>
+            <tbody>
+              {% for item in hardening.interfaces %}
+              <tr>
+                <td>{{ item.name }}</td>
+                <td>{{ item.ip or "—" }}</td>
+                <td>{{ "yes" if item.wan else "no" }}</td>
+                <td>{{ item.allowaccess | join(", ") if item.allowaccess else "—" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="coverage">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Identity and platform coverage</h2>
+        <span class="badge" style="color:{% if coverage_score >= 80 %}var(--success){% elif coverage_score >= 50 %}var(--amber-text){% else %}var(--red-text){% endif %}">{{ coverage_score }}%</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          <p style="color:var(--text-secondary);font-size:14px;max-width:720px;">
+            Remaining static checks for identity policies, UTM state, profile content, LDAP, RADIUS and TACACS+, API users, SSL-VPN portals, HA, automation, explicit proxy, wireless, certificates, routing authentication, Security Fabric, edge services, and GRE or IKEv1 tunnels.
+          </p>
+          <table class="data-table">
+            <thead><tr><th>Area</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr><td>Identity policies</td><td>{{ ((coverage.identity or {}).policies or []) | length }}</td></tr>
+              <tr><td>UTM disabled policies</td><td>{{ ((coverage.utm or {}).utm_disabled or []) | join(", ") or "none" }}</td></tr>
+              <tr><td>Weak profiles</td><td>{{ ((coverage.profiles or {}).weak or []) | join(", ") or "none" }}</td></tr>
+              <tr><td>LDAP servers</td><td>{{ ((coverage.auth_servers or {}).ldap or []) | length }}</td></tr>
+              <tr><td>API users</td><td>{{ ((coverage.api_users or {}).users or []) | length }}</td></tr>
+              <tr><td>SSL-VPN portals</td><td>{{ ((coverage.ssl_vpn or {}).portals or []) | length }}</td></tr>
+              <tr><td>HA mode</td><td>{{ (coverage.ha or {}).mode or "standalone" }}</td></tr>
+              <tr><td>Automation stitches</td><td>{{ ((coverage.automation or {}).stitches or []) | length }}</td></tr>
+              <tr><td>Proxy policies</td><td>{{ ((coverage.proxy or {}).policies or []) | length }}</td></tr>
+              <tr><td>Wireless SSIDs</td><td>{{ ((coverage.wireless or {}).ssids or []) | length }}</td></tr>
+              <tr><td>Certificates</td><td>{{ ((coverage.certificates or {}).certificates or []) | length }}</td></tr>
+              <tr><td>Default routes</td><td>{{ ((coverage.routes or {}).default_routes or []) | length }}</td></tr>
+              <tr><td>TACACS+ servers</td><td>{{ (((coverage.platform or {}).identity or {}).tacacs or []) | length }}</td></tr>
+              <tr><td>BGP neighbors</td><td>{{ (((coverage.platform or {}).routing or {}).bgp_neighbors or []) | length }}</td></tr>
+              <tr><td>Multicast policies</td><td>{{ (((coverage.platform or {}).planes or {}).multicast or []) | length }}</td></tr>
+              <tr><td>GRE tunnels</td><td>{{ (((coverage.platform or {}).tunnels or {}).gre or []) | length }}</td></tr>
+              <tr><td>Security Fabric</td><td>{{ "enabled" if ((coverage.platform or {}).fabric or {}).csf else "disabled" }}</td></tr>
+            </tbody>
+          </table>
+          {% if (coverage.routes or {}).static %}
+          <h3>Static routes</h3>
+          <table class="data-table">
+            <thead><tr><th>ID</th><th>Destination</th><th>Gateway</th><th>Interface</th></tr></thead>
+            <tbody>
+              {% for route in coverage.routes.static %}
+              <tr><td>{{ route.id }}</td><td>{{ route.destination }}</td><td>{{ route.gateway or "—" }}</td><td>{{ route.interface or "—" }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="network-audit">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Network, NAT and secret hygiene</h2>
+        <span class="badge">{{ (network_audit.score or 0)|round_score }}% / {{ (nat_audit.score or 0)|round_score }}% / {{ (secrets_audit.score or 0)|round_score }}%</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          <h3>Network integrity</h3>
+          <table class="data-table">
+            <thead><tr><th>Check</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr><td>Interfaces</td><td>{{ (network_audit.interfaces or [])|length }}</td></tr>
+              <tr><td>Subnet overlaps</td><td>{{ (network_audit.overlaps or [])|length }}</td></tr>
+              <tr><td>Cleartext management interfaces</td><td>{{ (network_audit.cleartext_management or [])|join(", ") or "none" }}</td></tr>
+              <tr><td>VLAN conflicts</td><td>{{ (network_audit.vlan_conflicts or [])|length }}</td></tr>
+              <tr><td>Static routes</td><td>{{ ((network_audit.routes or {}).static or [])|length }}</td></tr>
+              <tr><td>Gateway issues</td><td>{{ ((network_audit.routes or {}).gateway_issues or [])|length }}</td></tr>
+            </tbody>
+          </table>
+          {% for kind, values in ((network_audit.references or {}).missing or {}).items() if values %}
+          <p><strong>{{ kind }}:</strong> {{ values[:20]|join(", ") }}{% if values|length > 20 %} ...{% endif %}</p>
+          {% endfor %}
+          <h3>VIP and NAT</h3>
+          <table class="data-table">
+            <thead><tr><th>Name</th><th>External IP</th><th>Interface</th><th>Port</th><th>Internal target</th><th>Referenced</th></tr></thead>
+            <tbody>
+              {% for vip in (nat_audit.vips or []) %}
+              <tr><td>{{ vip.name }}</td><td>{{ vip.external_ip or "—" }}</td><td>{{ vip.external_interface or "—" }}</td><td>{{ vip.external_port or "0" }} → {{ vip.mapped_port or "0" }}</td><td>{{ vip.mapped_ip or "—" }}</td><td>{{ "yes" if vip.referenced else "no" }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <p>VIP conflicts: {{ (nat_audit.conflicts or [])|length }} · Wide port forwards: {{ (nat_audit.wide_ports or [])|join(", ") or "none" }} · Unreferenced VIPs: {{ (nat_audit.unreferenced or [])|join(", ") or "none" }}</p>
+          <h3>Secret hygiene</h3>
+          <p>Plaintext credential fields: {{ (secrets_audit.plaintext or [])|length }} · ENC-protected: {{ secrets_audit.encrypted_count or 0 }} · Private keys: {{ (secrets_audit.private_keys or [])|length }} · Weak SNMP communities: {{ (secrets_audit.weak_snmp or [])|join(", ") or "none" }}</p>
+          {% if secrets_audit.plaintext %}
+          <table class="data-table">
+            <thead><tr><th>Section</th><th>Object</th><th>Field</th></tr></thead>
+            <tbody>
+              {% for item in secrets_audit.plaintext %}
+              <tr><td>{{ item.section }}</td><td>{{ item.object }}</td><td>{{ item.field }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    {% if target_analyses %}
+    <section class="section" id="targets">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Target IP analysis</h2>
+        <span class="badge">{{ target_analyses|length }} targets</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          <table>
+            <thead>
+              <tr><th>Target</th><th>Risk</th><th>Inbound</th><th>Outbound</th><th>Internet</th><th>Summary</th></tr>
+            </thead>
+            <tbody>
+              {% for item in target_analyses %}
+              <tr>
+                <td>{{ item.target }}</td>
+                <td>{{ item.highest_risk }}</td>
+                <td>{{ item.inbound|length }}</td>
+                <td>{{ item.outbound|length }}</td>
+                <td>{{ "yes" if item.internet_accessible else "no" }}</td>
+                <td>{{ item.risk_summary | join(" ") }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if internet_services or vip_mappings %}
+    <section class="section" id="exposure-inventory">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Internet exposure inventory</h2>
+        <span class="badge">{{ internet_services|length }} services</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          {% if internet_services %}
+          <table>
+            <thead>
+              <tr><th>Policy</th><th>Destination</th><th>Internal IP</th><th>Services</th><th>VIP</th><th>Management</th></tr>
+            </thead>
+            <tbody>
+              {% for item in internet_services %}
+              <tr>
+                <td>{{ item.policy_id }} · {{ item.policy_name }}</td>
+                <td>{{ item.destination_addresses | join(", ") }}</td>
+                <td>{{ item.internal_ip }}</td>
+                <td>{{ item.services | join(", ") }}</td>
+                <td>{{ "yes" if item.vip_forwarded else "no" }}</td>
+                <td>{{ "yes" if item.management else "no" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+          {% if vip_mappings %}
+          <h3>VIP / DNAT mappings</h3>
+          <table>
+            <thead>
+              <tr><th>Name</th><th>External IP</th><th>Mapped IP</th><th>Ports</th></tr>
+            </thead>
+            <tbody>
+              {% for item in vip_mappings %}
+              <tr>
+                <td>{{ item.name }}</td>
+                <td>{{ item.external_ip or "—" }}</td>
+                <td>{{ item.mapped_ip or "—" }}</td>
+                <td>{{ item.external_port or "—" }} → {{ item.mapped_port or "—" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if zone_isolation and zone_isolation.violations %}
+    <section class="section" id="zone-isolation">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Zone isolation</h2>
+        <span class="badge">{{ zone_isolation.violations|length }} violations</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          <table>
+            <thead>
+              <tr><th>Source</th><th>Destination</th><th>Risk</th><th>Policies</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              {% for item in zone_isolation.violations %}
+              <tr>
+                <td>{{ item.source }}</td>
+                <td>{{ item.destination }}</td>
+                <td>{{ item.risk }}</td>
+                <td>{{ item.policies | join(", ") }}</td>
+                <td>{{ item.description }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if traffic_flows and traffic_flows.zone_connectivity %}
+    <section class="section" id="traffic-flows">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Traffic flows</h2>
+        <span class="badge">{{ traffic_flows.flow_count }} zone paths</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          <table>
+            <thead>
+              <tr><th>Source</th><th>Destination</th><th>Policies</th></tr>
+            </thead>
+            <tbody>
+              {% for item in traffic_flows.zone_connectivity %}
+              <tr>
+                <td>{{ item.source }}</td>
+                <td>{{ item.destination }}</td>
+                <td>{{ item.policies | join(", ") }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if accepted_findings %}
+    <section class="section" id="accepted-risks">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Accepted risks</h2>
+        <span class="badge">{{ accepted_findings|length }} excluded</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          <table>
+            <thead>
+              <tr><th>Finding</th><th>Category</th><th>Justification</th><th>Approved by</th></tr>
+            </thead>
+            <tbody>
+              {% for item in accepted_findings %}
+              <tr>
+                <td>{{ item.title }}</td>
+                <td>{{ item.category }}</td>
+                <td>{{ item.justification or "—" }}</td>
+                <td>{{ item.approved_by or "—" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="section" id="findings">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Security findings</h2>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        {% if total_findings %}
+        <form id="filters" role="search">
+          <input type="search" id="findingsSearch" aria-label="Search findings" placeholder="Search by ID, policy, zone or text">
+          <select id="severityFilter" aria-label="Severity">
+            <option value="">All severities</option>
+            {% for level, count in severity_counts.items() %}
+            <option value="{{ level }}">{{ level | title }} ({{ count }})</option>
+            {% endfor %}
+          </select>
+          <select id="categoryFilter" aria-label="Category">
+            <option value="">All categories</option>
+            {% for cat in category_stats %}
+            <option value="{{ cat.key }}">{{ cat.name | category_label }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn btn-secondary" type="reset">Reset</button>
+        </form>
+        <p id="matchCount" aria-live="polite">{{ total_findings }} findings</p>
+        {% for level, group in findings_by_severity.items() %}
+        {% for finding in group %}
+        <div class="finding-row finding-item" data-severity="{{ level }}" data-category="{{ finding.category.value }}">
           <div><div class="sev-badge {{ finding.severity.value }}">{{ finding.severity.value }}</div></div>
           <div style="font-family:var(--font-mono);font-weight:600;color:var(--text-secondary);">{{ finding.risk_score | round_score }}</div>
           <div class="finding-content">
+            <small>{{ finding.id }}</small>
             <h3>{{ finding.title }}</h3>
             <p class="finding-desc">{{ finding.description }}</p>
             {% if finding.category %}<span class="tag">{{ finding.category.value.replace('_', ' ') }}</span>{% endif %}
@@ -1266,52 +751,24 @@
             {% endif %}
             {% if finding.details %}
             <details style="margin-top:10px;font-size:12px;">
-              <summary style="cursor:pointer;color:var(--orange-primary);">Technical Details</summary>
+              <summary style="cursor:pointer;color:var(--accent);">Technical Details</summary>
               <pre style="margin-top:8px;background:var(--bg-primary);padding:12px;border-radius:6px;overflow-x:auto;font-size:11px;">{{ finding.details | tojson(indent=2) }}</pre>
             </details>
             {% endif %}
           </div>
           <div style="font-size:12px;color:var(--text-muted);">
             <strong>Affected Policies:</strong><br>
-            {% if finding.affected_policies %}{{ finding.affected_policies[:5] | join(', ') }}{% if finding.affected_policies|length > 5 %} (+{{ finding.affected_policies|length - 5 }}){% endif %}{% else %}—{% endif %}
+            {{ finding.affected_policies | join(', ') or '—' }}
+            {% if finding.affected_zones %}<br><strong>Zones</strong><br>{{ finding.affected_zones | join(', ') }}{% endif %}
           </div>
         </div>
         {% endfor %}
-      </div>
-    </div>
-    {% endif %}
-
-    <!-- Medium, Low, Info Findings -->
-    {% for sev in ['medium', 'low', 'info'] %}
-    {% if findings_by_severity[sev] %}
-    <div class="section collapsed" id="findings-{{ sev }}">
-      <div class="section-header" onclick="toggleSection(this)">
-        <h2>
-          <span aria-hidden="true">{% if sev == 'medium' %}🔶{% elif sev == 'low' %}🔹{% else %}📄{% endif %}</span>
-          {{ sev | capitalize }} Severity Findings
-          <span class="badge">{{ findings_by_severity[sev]|length }}</span>
-        </h2>
-        <span class="toggle">Show</span>
-      </div>
-      <div class="section-body">
-        {% for finding in findings_by_severity[sev] %}
-        <div class="finding-row finding-item" data-search-text="{{ (finding.title or '') | lower }} {{ (finding.description or '') | lower }} {{ (finding.category.value if finding.category else '') | lower }} {{ (finding.remediation or '') | lower }}">
-          <div><div class="sev-badge {{ finding.severity.value }}">{{ finding.severity.value }}</div></div>
-          <div style="font-family:var(--font-mono);font-weight:600;">{{ finding.risk_score | round_score }}</div>
-          <div class="finding-content">
-            <h3>{{ finding.title }}</h3>
-            <p class="finding-desc">{{ finding.description }}</p>
-            {% if finding.remediation %}
-            <div class="remediation"><strong>Recommended Action:</strong> {{ finding.remediation }}</div>
-            {% endif %}
-          </div>
-          <div style="font-size:12px;color:var(--text-muted);">{{ finding.affected_policies[:3] | join(', ') }}{% if finding.affected_policies|length > 3 %}...{% endif %}</div>
-        </div>
         {% endfor %}
+        {% else %}
+        <p class="section-content">{% if unfiltered_total %}No findings meet the export threshold.{% else %}No findings reported.{% endif %}</p>
+        {% endif %}
       </div>
-    </div>
-    {% endif %}
-    {% endfor %}
+    </section>
 
   </main>
 
@@ -1319,10 +776,10 @@
     <strong>FortiCheck</strong> — FortiGate Firewall Security Analysis Engine<br>
     Report generated {{ now }} — Security Assessment<br>
     <span style="margin-top:12px;display:inline-block;font-size:11px;opacity:0.9;">
-      <a href="https://github.com/cumakurt/forticheck" style="color:var(--orange-primary);text-decoration:none;">GitHub</a> ·
+      <a href="https://github.com/cumakurt/forticheck" style="color:var(--accent);text-decoration:none;">GitHub</a> ·
       Developer: Cuma KURT ·
-      <a href="mailto:cumakurt@gmail.com" style="color:var(--orange-primary);text-decoration:none;">cumakurt@gmail.com</a> ·
-      <a href="https://www.linkedin.com/in/cuma-kurt-34414917/" style="color:var(--orange-primary);text-decoration:none;">LinkedIn</a>
+      <a href="mailto:cumakurt@gmail.com" style="color:var(--accent);text-decoration:none;">cumakurt@gmail.com</a> ·
+      <a href="https://www.linkedin.com/in/cuma-kurt-34414917/" style="color:var(--accent);text-decoration:none;">LinkedIn</a>
     </span>
   </footer>
 
@@ -1332,26 +789,86 @@
   </button>
 
   <script>
+    const filters = document.getElementById('filters');
+    const search = document.getElementById('findingsSearch');
+    const severitySelect = document.getElementById('severityFilter');
+    const categorySelect = document.getElementById('categoryFilter');
+    const rows = Array.from(document.querySelectorAll('.finding-item'), row => ({
+      row, category: row.dataset.category, severity: row.dataset.severity
+    }));
+
+    function filterFindings() {
+      const query = search.value.trim().toLowerCase();
+      let matches = 0;
+      for (const item of rows) {
+        let show = (!severitySelect.value || item.severity === severitySelect.value)
+                && (!categorySelect.value || item.category === categorySelect.value);
+        if (show && query) {
+          item.text ??= (item.category + ' ' + item.row.textContent).toLowerCase();
+          show = item.text.includes(query);
+        }
+        if (item.row.hidden === show) item.row.hidden = !show;
+        if (show) matches++;
+      }
+      document.getElementById('matchCount').textContent =
+        (matches ? matches + ' of ' + rows.length + ' findings' : 'No matching findings') +
+        (severitySelect.value ? ' · ' + severitySelect.value : '') +
+        (categorySelect.value ? ' · ' + categorySelect.selectedOptions[0].text : '') +
+        (query ? ' · “' + search.value.trim() + '”' : '');
+    }
+
+    function viewFindings(severity, category) {
+      if (filters) {
+        search.value = '';
+        severitySelect.value = severity;
+        categorySelect.value = category;
+        filterFindings();
+      }
+      scrollToSection('findings');
+    }
+
     function scrollToFindingsBySeverity(severity) {
-      var targetId = (severity === 'critical' || severity === 'high') ? 'findings' : 'findings-' + severity;
-      scrollToSection(targetId);
+      viewFindings(severity, '');
+    }
+
+    if (filters) {
+      filters.addEventListener('submit', event => event.preventDefault());
+      filters.addEventListener('reset', event => {
+        event.preventDefault();
+        viewFindings('', '');
+      });
+      filters.addEventListener('input', filterFindings);
+      document.querySelectorAll('.category').forEach(button => {
+        button.addEventListener('click', () => viewFindings('', button.dataset.key));
+      });
     }
 
     function scrollToSection(sectionId) {
       var el = document.getElementById(sectionId);
       if (el) {
         if (el.classList && el.classList.contains('collapsed')) {
-          el.classList.remove('collapsed');
-          var toggle = el.querySelector('.section-header .toggle');
-          if (toggle) toggle.textContent = 'Hide';
+          toggleSection(el.querySelector('.section-header'));
         }
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        el.scrollIntoView({ block: 'start' });
       }
     }
+
+    document.querySelectorAll('.section-header').forEach(header => {
+      header.tabIndex = 0;
+      header.setAttribute('role', 'button');
+      header.setAttribute('aria-expanded', !header.parentElement.classList.contains('collapsed'));
+      header.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          header.click();
+        }
+      });
+    });
 
     function toggleSection(header) {
       const section = header.parentElement;
       section.classList.toggle('collapsed');
+      header.setAttribute('aria-expanded', !section.classList.contains('collapsed'));
       const toggle = header.querySelector('.toggle');
       if (toggle) toggle.textContent = section.classList.contains('collapsed') ? 'Show' : 'Hide';
     }
@@ -1360,17 +877,57 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    document.querySelectorAll('.toc-link').forEach(link => {
+    document.querySelectorAll('.donut [data-level]').forEach(arc => {
+      arc.addEventListener('click', () => viewFindings(arc.dataset.level, ''));
+    });
+
+    const menu = document.getElementById('menu');
+    const sidebar = document.querySelector('.sidebar');
+    function setMenu(open) {
+      menu.setAttribute('aria-expanded', open);
+      sidebar.classList.toggle('open', open);
+    }
+    menu.addEventListener('click', () => setMenu(!sidebar.classList.contains('open')));
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+        setMenu(false);
+        menu.focus();
+      }
+    });
+    document.addEventListener('click', e => {
+      if (sidebar.classList.contains('open') && !sidebar.contains(e.target)) setMenu(false);
+    });
+
+    const links = new Map(Array.from(document.querySelectorAll('.toc-link'),
+      link => [link.hash.slice(1), link]));
+    const sections = document.querySelectorAll('main, main .section');
+    let current;
+    function updateNavigation() {
+      let active = sections[0];
+      for (const section of sections) {
+        if (section.getBoundingClientRect().top <= 116) active = section;
+      }
+      const link = links.get(active.id);
+      if (link !== current) {
+        current?.removeAttribute('aria-current');
+        link?.setAttribute('aria-current', 'location');
+        current = link;
+      }
+    }
+    updateNavigation();
+    document.querySelectorAll('.toc-link, .action-bar a, .jump').forEach(link => {
       link.addEventListener('click', function(e) {
         e.preventDefault();
-        const target = document.querySelector(this.getAttribute('href'));
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setMenu(false);
+        if (this.classList.contains('jump')) viewFindings('', '');
+        else scrollToSection(this.hash.slice(1));
       });
     });
 
     // Scroll-to-top button visibility
     const scrollBtn = document.getElementById('scrollToTop');
     window.addEventListener('scroll', function() {
+      updateNavigation();
       if (window.scrollY > 400) {
         scrollBtn.classList.add('visible');
       } else {
@@ -1379,33 +936,36 @@
     });
 
     document.addEventListener('keydown', function(e) {
+      if (e.target.matches('input, select')) return;
       if (e.key === 'Home' || (e.ctrlKey && e.key === 'ArrowUp')) {
         e.preventDefault();
         scrollToTop();
       }
     });
 
-    function filterFindings(query) {
-      const q = (query || '').trim().toLowerCase();
-      document.querySelectorAll('.finding-item').forEach(function(row) {
-        const text = row.getAttribute('data-search-text') || '';
-        row.style.display = q === '' || text.includes(q) ? '' : 'none';
-      });
-    }
+    const moreCategories = document.querySelector('#categories details');
+    let previouslyOpen;
+    window.addEventListener('beforeprint', () => {
+      if (moreCategories) {
+        previouslyOpen = moreCategories.open;
+        moreCategories.open = true;
+      }
+    });
+    window.addEventListener('afterprint', () => {
+      if (moreCategories) moreCategories.open = previouslyOpen;
+    });
 
     function expandAllSections() {
+      setMenu(false);
       document.querySelectorAll('.section.collapsed').forEach(function(s) {
-        s.classList.remove('collapsed');
-        const t = s.querySelector('.section-header .toggle');
-        if (t) t.textContent = 'Hide';
+        toggleSection(s.querySelector('.section-header'));
       });
     }
 
     function collapseAllSections() {
+      setMenu(false);
       document.querySelectorAll('.section:not(.collapsed)').forEach(function(s) {
-        s.classList.add('collapsed');
-        const t = s.querySelector('.section-header .toggle');
-        if (t) t.textContent = 'Show';
+        toggleSection(s.querySelector('.section-header'));
       });
     }
   </script>

@@ -31,6 +31,16 @@ dependencies = [
     "jinja2>=3.1",
     "rich>=13.7",
     "pyyaml>=6.0",
+    "cryptography>=42",
+    "reportlab>=4",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "python-multipart>=0.0.20",
+    "openpyxl>=3.1",
+    "python-docx>=1.1",
+    "lxml>=5",
+    "argon2-cffi>=23",
+    "pillow>=10",
 ]
 
 [project.urls]
@@ -42,6 +52,7 @@ Documentation = "https://github.com/cumakurt/forticheck#readme"
 [project.optional-dependencies]
 dev = [
     "pytest>=7.4",
+    "httpx2>=2.0",
     "ruff>=0.1",
     "mypy>=1.7",
 ]
@@ -54,7 +65,7 @@ where = ["."]
 include = ["forticheck*"]
 
 [tool.setuptools.package-data]
-forticheck = ["reporting/templates/*.html"]
+forticheck = ["reporting/templates/*.html", "reporting/*.svg", "portal/static/*"]
 
 [tool.ruff]
 target-version = "py311"

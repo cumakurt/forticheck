@@ -128,6 +128,8 @@ class SecurityProfiles(BaseModel):
     dlp: Optional[str] = None
     email_filter: Optional[str] = None
     file_filter: Optional[str] = None
+    dns_filter: Optional[str] = None
+    waf: Optional[str] = None
 
     @property
     def has_any(self) -> bool:
@@ -136,6 +138,7 @@ class SecurityProfiles(BaseModel):
             self.antivirus, self.ips, self.web_filter,
             self.app_control, self.ssl_inspection,
             self.dlp, self.email_filter, self.file_filter,
+            self.dns_filter, self.waf,
         ])
 
     @property
@@ -213,11 +216,26 @@ class Interface(BaseModel):
     vlan_id: Optional[int] = None
     parent_interface: Optional[str] = None
     description: str = ""
+    role: str = ""
 
 
 # ---------------------------------------------------------------------------
 # Zone
 # ---------------------------------------------------------------------------
+
+class VirtualIP(BaseModel):
+    """Normalized firewall VIP / DNAT mapping."""
+
+    id: str
+    name: str
+    external_ip: str = ""
+    mapped_ip: str = ""
+    external_interface: str = ""
+    protocol: str = ""
+    external_port: str = ""
+    mapped_port: str = ""
+    port_forward: bool = False
+
 
 class Zone(BaseModel):
     """Normalized security zone."""
@@ -252,18 +270,38 @@ class PolicyRule(BaseModel):
     log: bool = False
     security_profiles: SecurityProfiles = Field(default_factory=SecurityProfiles)
     schedule: str = "always"
+    policy_expiry: bool = False
+    policy_expiry_date: str = ""
+    policy_expiry_date_utc: str = ""
     comments: str = ""
+    users: list[str] = Field(default_factory=list)
+    groups: list[str] = Field(default_factory=list)
+    fsso_groups: list[str] = Field(default_factory=list)
+    internet_service: bool = False
+    internet_service_names: list[str] = Field(default_factory=list)
+    internet_service_src: bool = False
+    internet_service_src_names: list[str] = Field(default_factory=list)
+    utm_enabled: bool = True
+    inspection_mode: str = ""
     # Resolved fields (populated during normalization)
     resolved_src_cidrs: list[str] = Field(default_factory=list)
     resolved_dst_cidrs: list[str] = Field(default_factory=list)
     resolved_services: list[str] = Field(default_factory=list)
 
     @property
+    def identity_bound(self) -> bool:
+        return bool(self.users or self.groups or self.fsso_groups)
+
+    @property
     def is_any_source(self) -> bool:
+        if self.identity_bound or self.internet_service_src:
+            return False
         return "all" in [a.lower() for a in self.source_addresses]
 
     @property
     def is_any_destination(self) -> bool:
+        if self.internet_service:
+            return False
         return "all" in [a.lower() for a in self.destination_addresses]
 
     @property
@@ -407,6 +445,7 @@ class VDOM(BaseModel):
     users: list[FirewallUser] = Field(default_factory=list)
     user_groups: list[UserGroup] = Field(default_factory=list)
     vpn_tunnels: list[VPNTunnel] = Field(default_factory=list)
+    vip_objects: list[VirtualIP] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -498,4 +537,11 @@ class Device(BaseModel):
         result = []
         for vdom in self.vdoms:
             result.extend(vdom.vpn_tunnels)
+        return result
+
+    @property
+    def all_vip_objects(self) -> list[VirtualIP]:
+        result = []
+        for vdom in self.vdoms:
+            result.extend(vdom.vip_objects)
         return result

@@ -1,0 +1,16 @@
+# Accepted risks excluded from finding counts.
+# Copy and pass with: forticheck analyze -c backup.conf --exceptions accepted_risks.example.yaml
+
+accepted_risks:
+  - finding_pattern: "No Logging"
+    justification: "Legacy rule scheduled for replacement"
+    approved_by: "Security Team"
+    expires: "2027-03-01"
+
+  - category_pattern: "disabled_rule"
+    justification: "Disabled rules retained for audit trail"
+    approved_by: "Security Team"
+
+  - policy_id_pattern: "4"
+    justification: "Temporary migration window"
+    expires: "2027-01-31"

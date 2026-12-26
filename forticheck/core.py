@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
+from forticheck.analysis.accepted_risks import load_exceptions, split_accepted
 from forticheck.analysis.attack_path import AttackPathEngine
 from forticheck.analysis.behavior_chain import BehaviorChainEngine
 from forticheck.analysis.blast_radius import BlastRadiusEngine
 from forticheck.analysis.cis import CisAnalyzer
+from forticheck.analysis.complexity_scores import score_policies
 from forticheck.analysis.custom_rules import CustomRulesEngine
 from forticheck.analysis.engines import (
     BasicPolicyAnalyzer,
@@ -16,23 +18,40 @@ from forticheck.analysis.engines import (
     InternetExposureAnalyzer,
     TrustBoundaryAnalyzer,
 )
+from forticheck.analysis.exposure_inventory import build_exposure_inventory
+from forticheck.analysis.coverage import analyze_coverage
+from forticheck.analysis.hardening import analyze_hardening
+from forticheck.analysis.nat_audit import analyze_nat_audit
+from forticheck.analysis.network_audit import analyze_network_audit
 from forticheck.analysis.implicit_trust import ImplicitTrustEngine
+from forticheck.analysis.insecure_protocols import InsecureProtocolAnalyzer
 from forticheck.analysis.intent_analysis import IntentAnalysisEngine
+from forticheck.analysis.ipv6_inventory import build_ipv6_inventory
+from forticheck.analysis.object_overlap import analyze_object_overlap
+from forticheck.analysis.what_if import build_what_if
+from forticheck.analysis.zone_activity import classify_zones
 from forticheck.analysis.lateral_movement import LateralMovementEngine
+from forticheck.analysis.mergeable import MergeableRuleDetector
+from forticheck.analysis.mitre import annotate_findings
 from forticheck.analysis.policy_complexity import PolicyComplexityEngine
 from forticheck.analysis.policy_ordering import PolicyOrderingAnalyzer
+from forticheck.analysis.remediation import generate_remediation_script
 from forticheck.analysis.segmentation_drift import SegmentationDriftEngine
+from forticheck.analysis.secrets_audit import analyze_secrets_audit
 from forticheck.analysis.shadow import RedundancyDetector, ShadowDetector
 from forticheck.analysis.stale_objects import StaleObjectAnalyzer
+from forticheck.analysis.targets import analyze_targets
+from forticheck.analysis.traffic_flow import analyze_traffic_flows
 from forticheck.analysis.transitive_access import TransitiveAccessEngine
 from forticheck.analysis.trust_boundary_mismatch import TrustBoundaryMismatchEngine
 from forticheck.analysis.user_vpn import UserVpnAnalyzer
+from forticheck.analysis.zone_isolation import analyze_zone_isolation
 from forticheck.graph.builder import SecurityGraph
 from forticheck.models.canonical import Device
 from forticheck.models.findings import AnalysisResult, Finding
 from forticheck.normalizer.resolver import ObjectResolver
-from forticheck.risk.scorer import RiskScorer
 from forticheck.parsers.fortigate import FortiGateParser
+from forticheck.risk.scorer import RiskScorer
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +65,19 @@ class Analyzer:
         resolver: ObjectResolver,
         parser: FortiGateParser,
         custom_rules_path: str | None = None,
+        targets: list[str] | None = None,
+        exceptions_path: str | None = None,
+        only_target: bool = False,
+        vdom: str = "root",
     ) -> None:
         self.device = device
         self.resolver = resolver
         self.parser = parser
         self.custom_rules_path = custom_rules_path
+        self.targets = targets or []
+        self.exceptions_path = exceptions_path
+        self.only_target = only_target
+        self.vdom = vdom
         self.graph = SecurityGraph()
         self.findings: list[Finding] = []
 
@@ -184,6 +211,23 @@ class Analyzer:
         intent_engine = IntentAnalysisEngine()
         self.findings.extend(intent_engine.analyze(self.device))
 
+        logger.info("Running mergeable rule, insecure protocol and zone isolation analysis...")
+        self.findings.extend(MergeableRuleDetector().detect(self.device.all_policies))
+        self.findings.extend(InsecureProtocolAnalyzer().analyze(self.device, self.resolver))
+        self.findings.extend(analyze_object_overlap(self.device, self.resolver))
+        zone_isolation, isolation_findings = analyze_zone_isolation(self.device)
+        self.findings.extend(isolation_findings)
+        hardening_findings, hardening = analyze_hardening(self.parser, self.device)
+        self.findings.extend(hardening_findings)
+        coverage_findings, coverage = analyze_coverage(self.parser, self.device)
+        self.findings.extend(coverage_findings)
+        network_findings, network_audit = analyze_network_audit(self.parser, self.device)
+        self.findings.extend(network_findings)
+        nat_findings, nat_audit = analyze_nat_audit(self.parser, self.device)
+        self.findings.extend(nat_findings)
+        secrets_findings, secrets_audit = analyze_secrets_audit(self.parser, self.device)
+        self.findings.extend(secrets_findings)
+
         # Risk scoring
         logger.info("Scoring findings...")
         scorer = RiskScorer(self.graph, self.device, self.resolver)
@@ -201,6 +245,44 @@ class Analyzer:
                 seen_ids.add(f.id)
                 unique_findings.append(f)
         self.findings = unique_findings
+        annotate_findings(self.findings)
+        accepted_findings: list[dict] = []
+        if self.exceptions_path:
+            remaining, accepted_findings = split_accepted(
+                self.findings, load_exceptions(self.exceptions_path)
+            )
+            self.findings = remaining
+            device_risk = scorer.calculate_device_risk(self.findings)
+
+        internet_services, vip_mappings = build_exposure_inventory(self.device, self.resolver)
+        traffic_flows = analyze_traffic_flows(self.device)
+        target_analyses = (
+            analyze_targets(self.device, self.targets, self.resolver) if self.targets else []
+        )
+        policy_complexity = score_policies(self.device, self.resolver)
+        remediation_script = generate_remediation_script(
+            self.findings, hostname=self.device.hostname
+        )
+        zone_activity = classify_zones(self.device)
+        ipv6 = build_ipv6_inventory(self.device, self.resolver, self.parser)
+        topology = {
+            "nodes": [
+                {
+                    "name": zone.name,
+                    "trust_level": zone.trust_level,
+                    "active": zone.name in zone_activity["active"],
+                }
+                for zone in self.device.all_zones
+            ],
+            "edges": [
+                {
+                    "source": source,
+                    "target": target,
+                    "policies": [edge.get("policy_id") for edge in edges],
+                }
+                for source, target, edges in self.graph.get_zone_pairs()
+            ],
+        }
 
         # Build zone-to-interface map for report
         iface_zone_map: dict[str, str] = {}
@@ -256,7 +338,34 @@ class Analyzer:
             segmentation_effectiveness=seg_effectiveness,
             lateral_movement_scores=lateral_scores,
             implicit_trust_findings=implicit_data,
+            target_analyses=target_analyses,
+            accepted_findings=accepted_findings,
+            internet_services=internet_services,
+            vip_mappings=vip_mappings,
+            traffic_flows=traffic_flows,
+            zone_isolation=zone_isolation,
+            policy_complexity=policy_complexity,
+            remediation_script=remediation_script,
+            analysis_scope={
+                "targets": self.targets,
+                "only_target": self.only_target,
+                "exceptions": bool(self.exceptions_path),
+                "vdom": self.vdom,
+                "ipv6": any(policy.id.startswith("v6-") for policy in self.device.all_policies),
+            },
+            unused_zones=zone_activity["unused"],
+            active_zones=zone_activity["active"],
+            ipv6=ipv6,
+            topology=topology,
+            hardening=hardening,
+            hardening_score=float(hardening.get("score") or 0),
+            coverage=coverage,
+            coverage_score=float(coverage.get("score") or 0),
+            network_audit=network_audit,
+            nat_audit=nat_audit,
+            secrets_audit=secrets_audit,
         )
+        result.what_if = build_what_if(self.device, self.resolver, result)
 
         logger.info(
             "Analysis complete: %d findings, device risk = %.1f, CIS score = %.1f",

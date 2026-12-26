@@ -1,0 +1,9 @@
+# Target IP addresses and CIDR subnets, one per line.
+# Used by: forticheck analyze -c backup.conf --targets targets.example.txt
+
+# Web servers
+10.1.1.10
+10.1.1.11
+
+# Database subnet
+10.20.1.0/24

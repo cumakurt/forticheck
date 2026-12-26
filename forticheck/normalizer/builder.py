@@ -6,6 +6,8 @@ import logging
 from typing import Any
 
 from forticheck.models.canonical import (
+    HAMode,
+    VDOM,
     Device,
     DeviceVendor,
     FirewallUser,
@@ -17,7 +19,7 @@ from forticheck.models.canonical import (
     UserGroup,
     UserRole,
     UserType,
-    VDOM,
+    VirtualIP,
     VPNTunnel,
     VPNType,
     Zone,
@@ -97,7 +99,7 @@ class CanonicalModelBuilder:
 
         # 7) Assemble VDOM
         vdom = VDOM(
-            name="root",
+            name=parser.selected_vdom or "root",
             interfaces=interfaces,
             zones=zones,
             policies=policies,
@@ -107,6 +109,7 @@ class CanonicalModelBuilder:
             users=self._build_users(parser),
             user_groups=self._build_user_groups(parser),
             vpn_tunnels=self._build_vpn_tunnels(parser),
+            vip_objects=self._build_vips(parser.get_vip_objects()),
         )
 
         # 8) Assemble Device
@@ -116,6 +119,7 @@ class CanonicalModelBuilder:
             vendor=DeviceVendor.FORTIGATE,
             firmware_version=parser.firmware_version,
             serial_number=parser.serial_number,
+            ha_mode=self._ha_mode(parser),
             vdoms=[vdom],
         )
 
@@ -182,6 +186,7 @@ class CanonicalModelBuilder:
                 vlan_id=vlan_id,
                 parent_interface=iface.get("interface"),
                 description=iface.get("description", ""),
+                role=str(iface.get("role", "") or ""),
             )
             interfaces.append(interface)
 
@@ -199,17 +204,7 @@ class CanonicalModelBuilder:
             if not name:
                 continue
 
-            # Get zone interfaces
-            zone_ifaces_raw = raw_zone.get("interface", [])
-            if isinstance(zone_ifaces_raw, str):
-                zone_ifaces_raw = [zone_ifaces_raw]
-            # Handle nested config format
-            if isinstance(zone_ifaces_raw, list) and zone_ifaces_raw:
-                if isinstance(zone_ifaces_raw[0], dict):
-                    zone_ifaces_raw = [
-                        z.get("interface-name", z.get("__name__", ""))
-                        for z in zone_ifaces_raw
-                    ]
+            zone_ifaces_raw = self._zone_members(raw_zone)
 
             trust = self._get_trust_level(name)
             zone_networks: list[str] = []
@@ -248,6 +243,28 @@ class CanonicalModelBuilder:
             iface.zone = interface_zone_map.get(iface.name)
 
         return zones
+
+    def _build_vips(self, raw_vips: list[dict[str, Any]]) -> list[VirtualIP]:
+        """Build VirtualIP models from parsed firewall VIP objects."""
+        vips: list[VirtualIP] = []
+        for raw in raw_vips:
+            name = raw.get("__name__", "")
+            if not name:
+                continue
+            vips.append(
+                VirtualIP(
+                    id=name,
+                    name=name,
+                    external_ip=self._ipmask_value(raw.get("extip", "")),
+                    mapped_ip=self._ipmask_value(raw.get("mappedip", "")),
+                    external_interface=self._ipmask_value(raw.get("extintf", "")),
+                    protocol=self._ipmask_value(raw.get("protocol", "")),
+                    external_port=self._ipmask_value(raw.get("extport", "")),
+                    mapped_port=self._ipmask_value(raw.get("mappedport", "")),
+                    port_forward=str(raw.get("portforward", "disable")).lower() == "enable",
+                )
+            )
+        return vips
 
     def _build_routes(self, raw_routes: list[dict[str, Any]]) -> list[Route]:
         """Build Route models from parsed static routes."""
@@ -330,7 +347,7 @@ class CanonicalModelBuilder:
                 name=name,
                 type=UserType.LOCAL,
                 role=UserRole.ADMIN,
-                status="enable",  # admin users are enabled if present
+                status=str(admin.get("status", "enable")),
                 two_factor=two_factor,
                 two_factor_method=str(admin.get("two-factor", "")) if two_factor else "",
                 email=str(admin.get("email-to", "")),
@@ -386,6 +403,7 @@ class CanonicalModelBuilder:
                 group_type=str(grp.get("group-type", "firewall")),
                 members=members,
                 auth_type="",  # FortiGate group does not expose auth type here; use group-type for type
+                sslvpn_portal=str(grp.get("sslvpn-portal") or grp.get("portal") or ""),
             ))
         
         return groups
@@ -430,7 +448,68 @@ class CanonicalModelBuilder:
             )
             tunnels.append(tunnel)
 
+        settings = parser.get_vpn_ssl_settings() or {}
+        ssl_enabled = str(settings.get("status", "enable")).lower() != "disable" and bool(
+            settings.get("source-interface") or settings.get("port") or settings
+        )
+        if ssl_enabled:
+            portals = parser.get_section("vpn ssl web portal")
+            portal_rows = portals if isinstance(portals, list) else []
+            if not portal_rows:
+                portal_rows = [{"__name__": "ssl-vpn"}]
+            for portal in portal_rows:
+                name = str(portal.get("__name__", "ssl-vpn"))
+                split = str(portal.get("split-tunneling", portal.get("split-tunnel", "disable"))).lower()
+                networks = self._to_list(
+                    portal.get("split-tunneling-routing-address")
+                    or portal.get("split-tunneling-routing-negate")
+                    or []
+                )
+                tunnels.append(
+                    VPNTunnel(
+                        id=f"sslvpn-{name}",
+                        name=name,
+                        type=VPNType.SSL_VPN,
+                        interface=" ".join(self._to_list(settings.get("source-interface", []))),
+                        remote_gateway="",
+                        sslvpn_portal=name,
+                        tunnel_mode=str(portal.get("tunnel-mode", "enable")).lower() != "disable",
+                        split_tunnelling=split == "enable",
+                        split_tunnelling_networks=networks,
+                    )
+                )
+
         return tunnels
+
+    @staticmethod
+    def _zone_members(raw_zone: dict[str, Any]) -> list[str]:
+        members: list[str] = []
+        for key in ("interface", "member"):
+            raw = raw_zone.get(key, [])
+            if isinstance(raw, str):
+                raw = [raw]
+            if not isinstance(raw, list):
+                continue
+            for item in raw:
+                if isinstance(item, dict):
+                    name = item.get("interface-name") or item.get("__name__") or ""
+                else:
+                    name = item
+                if name and str(name) not in members:
+                    members.append(str(name))
+        return members
+
+    @staticmethod
+    def _ha_mode(parser: FortiGateParser) -> HAMode:
+        settings = parser.get_section("system ha")
+        mode = ""
+        if isinstance(settings, dict):
+            mode = str(settings.get("mode", "standalone")).lower()
+        if mode in {"a-p", "active-passive"}:
+            return HAMode.ACTIVE_PASSIVE
+        if mode in {"a-a", "active-active"}:
+            return HAMode.ACTIVE_ACTIVE
+        return HAMode.STANDALONE
 
     @staticmethod
     def _enabled_setting(value: Any) -> bool:

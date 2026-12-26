@@ -1,0 +1,36 @@
+{% if m.rule_audit %}
+<h3 id="rules">Rule review</h3>
+<p>Configured selectors in VDOM order. Related IDs are earlier examples. Comparison covers selected fields only and does not resolve object contents or determine live reachability. Partial records are excluded from comparisons.</p>
+<div class="change-list">
+{% for code,count in m.rule_audit.counts.items() %}
+  <span class="badge">{{ code|replace('-', ' ') }} · {{ count }}</span>
+{% endfor %}
+</div>
+{% for r in m.rule_audit.rules %}
+<details>
+  <summary>{{ r.vdom }} / #{{ r.id }} · {{ r.name }} · {{ r.action }} · {{ r.checks|join(', ') or '—' }}</summary>
+  <p>Position {{ r.position }} · Schedule {{ r.schedule }} · Logging {{ r.logging }}</p>
+  {% for field,values in r.selectors.items() %}<code>{{ field }} = {% if field in r.negated %}NOT {% endif %}{{ values|join(', ') or '—' }}</code>{% endfor %}
+  {% if r.qualifiers %}<p>Other configured fields · {{ r.qualifiers|join(', ') }}</p>{% endif %}
+  {% for other in r.related %}<p>{{ other.kind }} · #{{ other.policy }} {{ other.field }} {{ other.differences|default([])|join(', ') }}</p>{% endfor %}
+</details>
+{% else %}<p>No policy records.</p>{% endfor %}
+{% endif %}
+{% if m.deadlines %}
+<h3>Policy deadlines</h3>
+<p>Enabled policies · {{ m.expiry_warning_days }} day reminder · Calendar days relative to {{ m.observed }}. Local timestamps retain the configured date.</p>
+<div class="scroll"><table class="data-table">
+<thead><tr><th>Domain / ID</th><th>Source</th><th>Date</th><th>Days left</th><th>Status</th></tr></thead>
+<tbody>{% for d in m.deadlines %}<tr><td>{{ d.vdom }} / {{ d.id }}</td><td>{{ d.source }} {{ d.schedule }}</td>
+<td>{{ d.expires or '—' }} {{ d.basis or '' }}</td><td>{{ d.days if d.days is not none else '—' }}</td><td>{{ d.status }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% for group in m.sdwan %}
+<h3>SD-WAN · {{ group.vdom }} · {{ group.assigned }}/{{ group.active }}</h3>
+<p>{{ 'Enabled' if group.enabled else 'Disabled' }} · Explicit health-check assignments for enabled members. No live measurements.</p>
+<div class="scroll"><table class="data-table">
+<thead><tr><th>ID</th><th>Interface</th><th>Zone</th><th>Health checks</th><th>Status</th></tr></thead>
+<tbody>{% for r in group.members %}<tr><td>{{ r.id }}</td><td>{{ r.interface }}</td><td>{{ r.zone or '—' }}</td><td>{{ r.checks|join(', ') or '—' }}</td><td>{{ r.status }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% for ref in group.unresolved %}<p>{{ ref.check }} · Unknown member {{ ref.member }}</p>{% endfor %}
+{% endfor %}

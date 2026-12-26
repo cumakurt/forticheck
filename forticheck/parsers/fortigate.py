@@ -16,10 +16,13 @@ consumed by the normalizer layer.
 
 from __future__ import annotations
 
-import re
 import logging
+import re
+import shlex
 from pathlib import Path
 from typing import Any
+
+from forticheck.parsers.export import logical_lines
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +35,7 @@ class FortiGateParser:
         self.hostname: str = ""
         self.firmware_version: str = ""
         self.serial_number: str = ""
+        self.selected_vdom: str = "root"
 
     # ------------------------------------------------------------------
     # Public API
@@ -48,11 +52,12 @@ class FortiGateParser:
 
     def parse_string(self, text: str) -> dict[str, Any]:
         """Parse FortiGate config text and return structured dict."""
-        lines = text.splitlines()
+        lines = logical_lines(text)
         self.raw_config = {}
         self.hostname = ""
         self.firmware_version = ""
         self.serial_number = ""
+        self.selected_vdom = "root"
 
         self._extract_header(lines)
         self._parse_block(lines, 0, self.raw_config)
@@ -161,7 +166,9 @@ class FortiGateParser:
 
             # ---- unset <key> ----
             if line.startswith("unset "):
-                continue  # ignore unsets
+                target = current_edit if current_edit is not None else container
+                target.pop(line[6:].strip(), None)
+                continue
 
             # ---- append <key> <value> ----
             if line.startswith("append "):
@@ -198,6 +205,10 @@ class FortiGateParser:
 
         Example: 'srcaddr "addr1" "addr2"' → ['srcaddr', 'addr1', 'addr2']
         """
+        try:
+            return shlex.split(line)
+        except ValueError:
+            pass
         result: list[str] = []
         current = ""
         in_quote = False
@@ -246,12 +257,70 @@ class FortiGateParser:
                 return None
         return current
 
+    def list_vdoms(self) -> list[str]:
+        """Return VDOM names present in the parsed backup."""
+        entries = self.raw_config.get("vdom")
+        if isinstance(entries, list):
+            names = [str(item.get("__name__", "")) for item in entries if item.get("__name__")]
+            if names:
+                return names
+        return ["root"]
+
+    def apply_vdom(self, vdom: str | None = None) -> str:
+        """Flatten a nested multi-VDOM backup onto the selected VDOM."""
+        names = self.list_vdoms()
+        nested = isinstance(self.raw_config.get("vdom"), list)
+        selected = (vdom or "").strip() or ("root" if "root" in names else names[0])
+        if nested and selected not in names:
+            raise ValueError(f"VDOM '{selected}' was not found")
+        if not nested and selected not in {"", "root"}:
+            raise ValueError(f"VDOM '{selected}' was not found")
+        merged: dict[str, Any] = {}
+        global_block = self.raw_config.get("global")
+        if isinstance(global_block, dict):
+            merged.update(global_block)
+        for key, value in self.raw_config.items():
+            if key not in {"vdom", "global"}:
+                merged[key] = value
+        if nested:
+            match = next(
+                item for item in self.raw_config["vdom"] if item.get("__name__") == selected
+            )
+            for key, value in match.items():
+                if key != "__name__":
+                    merged[key] = value
+        interfaces = merged.get("system interface")
+        if isinstance(interfaces, list):
+            merged["system interface"] = [
+                iface
+                for iface in interfaces
+                if str(iface.get("vdom", selected) or selected) == selected
+            ]
+        self.raw_config = merged
+        self.selected_vdom = selected
+        return selected
+
+    def _section_list(self, name: str) -> list[dict[str, Any]]:
+        value = self.get_section(name)
+        return value if isinstance(value, list) else []
+
     def get_firewall_policies(self) -> list[dict[str, Any]]:
-        """Return list of firewall policy edit blocks."""
-        policies = self.get_section("firewall policy")
-        if isinstance(policies, list):
-            return policies
-        return []
+        """Return IPv4 and IPv6 firewall policy edit blocks."""
+        policies = list(self._section_list("firewall policy"))
+        for raw in self._section_list("firewall policy6"):
+            item = dict(raw)
+            item["__ipv6__"] = True
+            item["__name__"] = f"v6-{raw.get('__name__', '')}"
+            if not item.get("srcaddr") and item.get("srcaddr6"):
+                item["srcaddr"] = item["srcaddr6"]
+            if not item.get("dstaddr") and item.get("dstaddr6"):
+                item["dstaddr"] = item["dstaddr6"]
+            if item.get("srcaddr6-negate") and not item.get("srcaddr-negate"):
+                item["srcaddr-negate"] = item["srcaddr6-negate"]
+            if item.get("dstaddr6-negate") and not item.get("dstaddr-negate"):
+                item["dstaddr-negate"] = item["dstaddr6-negate"]
+            policies.append(item)
+        return policies
 
     def get_system_interfaces(self) -> list[dict[str, Any]]:
         """Return list of system interface edit blocks."""
@@ -261,18 +330,27 @@ class FortiGateParser:
         return []
 
     def get_firewall_addresses(self) -> list[dict[str, Any]]:
-        """Return list of firewall address objects."""
-        addrs = self.get_section("firewall address")
-        if isinstance(addrs, list):
-            return addrs
-        return []
+        """Return IPv4 and IPv6 firewall address objects."""
+        addresses = list(self._section_list("firewall address"))
+        for raw in self._section_list("firewall address6"):
+            item = dict(raw)
+            prefix = item.get("ip6") or item.get("ip6-address") or item.get("subnet") or ""
+            if isinstance(prefix, list):
+                prefix = "/".join(str(part) for part in prefix) if len(prefix) == 2 else " ".join(
+                    str(part) for part in prefix
+                )
+            prefix = str(prefix).strip()
+            if prefix and "/" not in prefix and " " not in prefix:
+                prefix = f"{prefix}/128"
+            item.setdefault("type", "ipmask")
+            if prefix:
+                item["subnet"] = prefix
+            addresses.append(item)
+        return addresses
 
     def get_firewall_addrgrps(self) -> list[dict[str, Any]]:
-        """Return list of firewall address groups."""
-        grps = self.get_section("firewall addrgrp")
-        if isinstance(grps, list):
-            return grps
-        return []
+        """Return IPv4 and IPv6 firewall address groups."""
+        return self._section_list("firewall addrgrp") + self._section_list("firewall addrgrp6")
 
     def get_firewall_services(self) -> list[dict[str, Any]]:
         """Return list of firewall service custom objects."""
@@ -373,7 +451,9 @@ class FortiGateParser:
         """Extract hostname from parsed config."""
         if self.hostname:
             return self.hostname
-        sys_global = self.get_section("system global")
+        sys_global = self.get_section("system global") or self.get_section(
+            "global", "system global"
+        )
         if isinstance(sys_global, dict):
             self.hostname = sys_global.get("hostname", "unknown")
         return self.hostname or "unknown"

@@ -61,3 +61,15 @@ EGEYAPI_*.conf
 # Ruff / Mypy
 .ruff_cache/
 .mypy_cache/
+
+# Local management reports and audit history
+forticheck-demo.*/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite.admin
+*.sqlite.admin.tmp
+forticheck-help.txt
+.forticheck-tools/
+frontend/node_modules/
+.forticheck/

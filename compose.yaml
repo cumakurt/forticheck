@@ -1,0 +1,27 @@
+services:
+  portal:
+    build: .
+    image: forticheck:local
+    user: "10001:10001"
+    command: ["serve", "--host", "0.0.0.0"]
+    environment:
+      FORTICHECK_DB: /data/portal.sqlite
+      FORTICHECK_HTTPS: ${FORTICHECK_HTTPS:-false}
+      FORTICHECK_HOSTS: ${FORTICHECK_HOSTS:-127.0.0.1,localhost}
+    ports:
+      - "127.0.0.1:${FORTICHECK_PORT:-8787}:8787"
+    volumes:
+      - portal-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8787/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  portal-data:

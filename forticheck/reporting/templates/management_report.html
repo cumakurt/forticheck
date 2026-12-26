@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="{{ logo }}">
+  <title>FortiCheck · Management · {{ m.device }}</title>
+  <style>{% include "styles.html" %}
+    body { padding-left: 0; }
+    main { padding-top: 32px; max-width: 1240px; }
+    @media print { .masthead::before { content: "FortiCheck / Management"; } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <div><h1 class="title"><img src="{{ logo }}" alt="" width="38" height="38"> FortiCheck · Management</h1>
+      <p class="metadata">{{ m.device }} · {{ m.observed }} UTC · Inventory only, no security scores</p>
+    </div>
+    <button class="btn primary action-bar" onclick="window.print()">Print report</button>
+  </header>
+  {% include 'management.html' %}
+</main>
+<script>
+  function toggleSection(header) {
+    const closed = header.parentElement.classList.toggle('collapsed');
+    header.setAttribute('aria-expanded', !closed);
+  }
+</script>
+</body>
+</html>

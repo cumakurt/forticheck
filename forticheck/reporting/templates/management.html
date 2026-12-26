@@ -1,0 +1,152 @@
+{% macro pct(value) %}{{ value|string + '%' if value is not none else 'N/A' }}{% endmacro %}
+{% macro changes(delta) %}
+  {% if delta is not none %}
+  <div class="change-list">
+    {% for label, entries in delta.items() %}
+      <details><summary>{{ entries|length }} {{ label }}</summary>
+      {% for entry in entries %}<code>{{ entry }}</code>{% endfor %}</details>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+{% macro reference(title, ref) %}
+<div class="comparison">
+  <h4>{{ title }} · {{ ref.file }} <span class="badge">{{ ref.status }}</span></h4>
+  {% if ref.drift is defined %}{{ changes(ref.drift) }}{% endif %}
+  {% for error in ref.errors %}<p>{{ error }}</p>{% endfor %}
+</div>
+{% endmacro %}
+<section id="management" class="section">
+  <div class="section-header" onclick="toggleSection(this)" {% if m.standalone %}role="button" tabindex="0" aria-expanded="true" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"{% endif %}>
+    <h2>Management dashboard</h2>
+    <span class="badge">{{ m.pending }} pending</span><span class="toggle">Hide</span>
+  </div>
+  <div class="section-body">
+    <div class="section-content governance">
+      {% if not m.backup.reliable %}
+      <p class="scope">Verification failed. The inventory may be incomplete. Comparisons and history updates are paused.</p>
+      {% endif %}
+      {% if m.limited %}<p class="scope">Aggregates cover the full assessment. Action, exception and change lists omit security finding IDs in filtered exports.</p>{% endif %}
+      <div class="inventory">
+        {% for label,value in [('Policy coverage',pct(m.coverage)), ('Governance',pct(m.compliance)), ('VDOMs',m.domains|length), ('Skipped records',m.skipped)] %}
+        <div class="stat"><div>{{ label }}<strong>{{ value }}</strong></div></div>
+        {% endfor %}
+      </div>
+      <p>{{ m.processed }} of {{ m.declared }} declared policy records processed. {{ m.registered }} policies matched the ownership register. Governance measures policies passing every documentation and lifecycle check before exceptions. Coverage measures record processing only.</p>
+      <h3>Backup integrity</h3>
+      <p>Structure · <strong>{{ 'Readable' if m.backup.readable else 'Incomplete' }}</strong> &nbsp; SHA-256 · <strong>{{ m.backup.checksum }}</strong></p>
+      <code>{{ m.backup.sha256 }}</code>
+      {% for error in m.backup.errors %}<p>{{ error }}</p>{% endfor %}
+      <h3>VDOM inventory</h3>
+      <div class="scroll">
+        <table class="data-table">
+          <thead><tr><th>Domain</th><th>Policies</th><th>Coverage</th><th>Governance</th><th>Interfaces</th><th>Zones</th><th>Routes</th><th>Addresses</th><th>Custom services</th></tr></thead>
+          <tbody>
+            {% for d in m.domains %}
+            <tr><td><strong>{{ d.name }}</strong></td><td>{{ d.processed }} / {{ d.declared }}</td>
+              <td>{{ pct(d.coverage) }}</td><td>{{ pct(d.compliance) }}
+                {% if d.compliance is not none %}<div class="track"><span style="width:{{ d.compliance }}%;background:var(--teal)"></span></div>{% endif %}
+              </td><td>{{ d.interfaces }}</td><td>{{ d.zones }}</td><td>{{ d.routes }}</td><td>{{ d.addresses }}</td><td>{{ d.services }}</td></tr>
+            {% else %}<tr><td colspan="9">No inventory records available.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <h3>Baseline and HA comparison</h3>
+      <p>Compared with this backup using selected policy, inventory and HA settings. Live cluster status is outside the report.</p>
+      {% if m.baseline %}{{ reference("Approved baseline", m.baseline) }}{% else %}<p>No baseline supplied.</p>{% endif %}
+      {% for peer in m.peers %}{{ reference("HA peer", peer) }}{% else %}<p>No peer backup supplied.</p>{% endfor %}
+
+      {% set h = m.history %}
+      <h3>Configuration drift and monthly trends</h3>
+      {% if h.status == "recorded" %}
+      <p>{{ 'Changes since ' + h.previous if h.previous else 'First observation. Existing items count as opened.' }}
+        · Mean observed resolution time: <strong>{{ h.mean_resolution_days|string + ' days' if h.mean_resolution_days is not none else 'N/A' }}</strong></p>
+      {{ changes(h.drift) }}
+      <div class="change-list">
+        {% for label, entries in [('opened',h.opened),('closed',h.closed)] %}
+        <details><summary>{{ entries|length }} {{ label }}</summary>
+        {% for entry in entries %}<code>{{ entry }}</code>{% endfor %}</details>
+        {% endfor %}
+      </div>
+      {% set peak = h.months|map(attribute='changes')|max %}
+      {% set series = [('added','teal'),('removed','critical'),('changed','low'),('reordered','medium')] %}
+      {% if peak %}
+      <div class="change-chart">
+        <h4>Inventory change events</h4>
+        <div class="chart-key">
+          {% for key, color in series %}
+          <span><i style="background:var(--{{ color }})"></i>{{ key|title }}</span>
+          {% endfor %}
+        </div>
+        {% for month in h.months %}
+        <div class="trend-row">
+          <span>{{ month.month }}</span>
+          <div class="track">
+            {% for key, color in series %}
+            <span style="width:{{ 100 * month[key] / peak }}%;background:var(--{{ color }})" title="{{ key }} · {{ month[key] }}"><span class="sr-only">{{ key }} {{ month[key] }}</span></span>
+            {% endfor %}
+          </div>
+          <strong>{{ month.changes }}</strong>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div class="scroll"><table class="data-table">
+        <thead><tr><th>Month</th><th>Governance</th><th>CIS</th><th>Findings</th><th>Opened</th><th>Closed</th><th>Pending</th><th>Changes</th></tr></thead>
+        <tbody>
+          {% for month in h.months %}
+          <tr><td>{{ month.month }}</td>
+            {% for val in [month.compliance,month.cis] %}
+            <td>{{ pct(val) }}{% if val is not none %}<div class="track"><span style="width:{{ val }}%;background:var(--accent)"></span></div>{% endif %}</td>
+            {% endfor %}
+            <td>{{ month.findings if month.findings is not none else 'N/A' }}</td>
+            <td>{{ month.opened }}</td><td>{{ month.closed }}</td><td>{{ month.pending }}</td><td>{{ month.changes }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+      <p>Monthly totals for openings, closures and change events. Other values use the last observation. Closure means an item was no longer observed.</p>
+      {% else %}<p>History {{ h.status }}. Use a stable device key and the same inputs for comparable runs.</p>{% endif %}
+
+      <h3>Certificate renewal calendar</h3>
+      <p>UTC date checks · {{ m.renewal_days }} day reminder window</p>
+      {% if m.certificates %}
+      <div class="scroll"><table class="data-table">
+        <thead><tr><th>Domain</th><th>Certificate</th><th>Expiry</th><th>Days left</th><th>Status</th></tr></thead>
+        <tbody>{% for c in m.certificates %}
+          <tr><td>{{ c.vdom }}</td><td>{{ c.name }}</td><td>{{ c.expires or '—' }}</td>
+            <td>{{ c.days if c.days is not none else '—' }}</td><td><span class="badge">{{ c.status }}</span></td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% else %}<p>No certificate data supplied.</p>{% endif %}
+
+      {% include "rules.html" %}
+      <h3>Policy lifecycle and quality</h3>
+      <p>Missing ownership, approval and review evidence remains pending. The register uses the VDOM and policy ID together.</p>
+      {% if m.unused_metadata %}<p class="scope">Unmatched register entries · {{ m.unused_metadata|join(', ') }}</p>{% endif %}
+      {% for d in m.domains %}
+      <details><summary>{{ d.name }} · {{ d.processed }} policies</summary>
+      <div class="scroll"><table class="data-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Owner</th><th>Approver</th><th>Reviewed</th><th>Due</th><th>Governance checks</th><th>Review evidence · 6 months</th></tr></thead>
+        <tbody>{% for p in m.policies if p.vdom == d.name %}
+          <tr><td>{{ p.id }}</td><td>{{ p.name or '—' }}</td><td>{{ p.owner or '—' }}</td><td>{{ p.approved_by or '—' }}</td>
+            <td>{{ p.reviewed_on or '—' }}</td><td>{{ p.review_due or '—' }}</td><td>{{ p.checks|join(', ') or 'None' }}</td><td>{{ p.review_checks|join(', ') or 'None' }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div></details>
+      {% endfor %}
+      <h3>Exceptions and action register</h3>
+      <p>Approved exceptions affect pending counts only. Scores and historical observations remain unchanged.</p>
+      {% for e in m.exceptions %}
+      <div class="comparison"><strong>{{ e.status }} · {{ e.target }}</strong>
+        <p>{{ e.approved_by }} · Expires {{ e.expires }} · {{ e.reason }}</p></div>
+      {% else %}<p>No exceptions registered.</p>{% endfor %}
+      <details><summary>Action IDs · {{ m.actions|length }} records</summary>
+        <div class="scroll"><table class="data-table">
+          <thead><tr><th>Target ID</th><th>Owner</th><th>Check</th><th>Status</th></tr></thead>
+          <tbody>{% for a in m.actions %}
+            <tr><td><code>{{ a.id }}</code></td><td>{{ a.owner or '—' }}</td><td>{{ a.check }}</td><td>{{ a.status }}</td></tr>
+          {% endfor %}</tbody>
+        </table></div>
+      </details>
+    </div>
+  </div>
+</section>
