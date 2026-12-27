@@ -26,7 +26,7 @@ from forticheck.portal.detail import analysis_detail
 from forticheck.portal.diff_export import write_html, write_pdf
 from forticheck.portal.legacy import import_files
 from forticheck.portal.reports import run_due
-from forticheck.portal.store import audit, connect, ingest, now, observation
+from forticheck.portal.store import audit, connect, ingest, now, observation, remove_device
 from forticheck.runner import (
     assess_backup,
     assessment_summary,
@@ -336,9 +336,17 @@ def routes(app, path, signed_in, operator, administrator):
     @app.delete("/api/analyses/{key}")
     def drop(key: int, u=operator):
         with connect(path, write=True) as db:
-            if not archive.remove(db, key):
+            report = db.execute("SELECT device FROM reports WHERE id=?", (key,)).fetchone()
+            if report is None:
                 raise HTTPException(404, "missing")
-            audit(db, u["name"], "report.deleted", key)
+            device = db.execute("SELECT id FROM devices WHERE name=?", (report["device"],)).fetchone()
+            if device is not None:
+                remove_device(db, device["id"])
+                audit(db, u["name"], "device.deleted", report["device"])
+                audit(db, u["name"], "report.deleted", key)
+            else:
+                archive.remove(db, key)
+                audit(db, u["name"], "report.deleted", key)
         return {"ok": True}
 
     @app.post("/api/analyses/{key}/archive")

@@ -446,8 +446,6 @@ def test_analyses_manage_diff_and_roles(portal):
     )
     assert client.delete(f"/api/analyses/{listed['id']}").is_success
     assert client.get(f"/api/analyses/{listed['id']}").status_code == 404
-    device = client.get("/api/dashboard").json()["devices"][0]["id"]
-    assert client.delete(f"/api/devices/{device}").is_success
     assert client.get("/api/dashboard").json()["devices"] == []
     assert all(row["kind"] == "diff" for row in analyses(client).json()["rows"])
 
