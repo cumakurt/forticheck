@@ -138,6 +138,27 @@ def account(db, actor: str, name: str, role: str, password: str | None, enabled:
     )
 
 
+def reset_all(db: sqlite3.Connection, keep_account: str | None = None, keep_session: str | None = None) -> None:
+    """Remove all portal data while keeping the signed-in administrator able to continue."""
+    db.execute("DELETE FROM artifacts")
+    db.execute("DELETE FROM schedules")
+    db.execute("DELETE FROM backups")
+    db.execute("DELETE FROM report_files")
+    db.execute("DELETE FROM reports")
+    db.execute("DELETE FROM tasks")
+    db.execute("DELETE FROM observations")
+    db.execute("DELETE FROM devices")
+    db.execute("DELETE FROM audit")
+    db.execute("UPDATE theme SET title='FortiCheck',color='#235bd9',logo=NULL WHERE id=1")
+    if keep_account:
+        db.execute("DELETE FROM sessions WHERE account<>? OR digest<>?", (keep_account, keep_session or ""))
+        db.execute("DELETE FROM accounts WHERE name<>?", (keep_account,))
+    else:
+        db.execute("DELETE FROM sessions")
+        db.execute("DELETE FROM accounts")
+    audit(db, keep_account or "system", "data.reset")
+
+
 def remove_device(db, key: int) -> str | None:
     row = db.execute("SELECT name FROM devices WHERE id=?", (key,)).fetchone()
     if row is None:

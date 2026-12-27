@@ -39,6 +39,7 @@ from forticheck.portal.store import (
     initialize,
     now,
     remove_device,
+    reset_all,
 )
 from forticheck.portal.workspace import (
     archive_assessment,
@@ -81,6 +82,10 @@ class Lifecycle(Input):
     asset: str = Field(max_length=100)
     license_until: date | None
     support_until: date | None
+
+
+class ResetData(Input):
+    confirm: str = Field(min_length=1, max_length=64)
 
 
 class Schedule(Input):
@@ -399,6 +404,24 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
             from forticheck.portal.credentials import remember
 
             remember(path, values.name, values.password)
+        return {"ok": True}
+
+    @app.post("/api/reset")
+    def reset(values: ResetData, request: Request, u=administrator):
+        if values.confirm != "RESET_ALL_DATA":
+            raise HTTPException(422, "confirm")
+        with connect(path, write=True) as db:
+            reset_all(db, u["name"], session_key(request))
+        for extra in (
+            path.with_suffix(path.suffix + ".key"),
+            path.with_name(path.stem + ".history.sqlite"),
+            path.with_name(path.stem + ".history.sqlite-wal"),
+            path.with_name(path.stem + ".history.sqlite-shm"),
+        ):
+            try:
+                extra.unlink(missing_ok=True)
+            except OSError:
+                logging.getLogger(__name__).warning("Could not remove file during reset: %s", extra)
         return {"ok": True}
 
     @app.post("/api/theme")

@@ -718,3 +718,28 @@ def test_portal_feature_exports_rules_and_retention(portal):
     )
     assert imported.is_success, imported.text
     assert path.with_suffix(path.suffix + ".key").exists()
+
+
+def test_reset_all_data_keeps_signed_in_admin(portal):
+    client, _ = portal
+    assert upload(client).is_success
+    assert client.post(
+        "/api/analyses/diff",
+        files={"before": ("old.conf", CONFIG), "after": ("new.conf", CONFIG)},
+    ).is_success
+    assert client.put(
+        "/api/accounts", json={"name": "auditor", "role": "auditor", "password": PASSWORD}
+    ).is_success
+    assert client.post("/api/reset", json={"confirm": "wrong"}).status_code == 422
+    assert client.post("/api/reset", json={"confirm": "RESET_ALL_DATA"}).is_success
+    data = client.get("/api/dashboard").json()
+    assert data["devices"] == []
+    assert data["tasks"] == []
+    assert data["history"] == []
+    assert data["audit"][0]["event"] == "data.reset"
+    assert client.get("/api/analyses").json()["rows"] == []
+    assert [row["name"] for row in data["accounts"]] == ["test-admin"]
+    assert client.get("/api/dashboard").status_code == 200
+    with connect(_) as db:
+        assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM backups").fetchone()[0] == 0

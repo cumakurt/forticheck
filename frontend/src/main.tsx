@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowUpRight,
   ChevronRight,
+  Database,
   FileSearch,
   FileUp,
   Globe2,
@@ -42,7 +43,10 @@ function App() {
     [device, select] = useState(""),
     [drawer, show] = useState(false);
   const [dialog, edit] = useState(""),
-    [key, choose] = useState<number>(0);
+    [key, choose] = useState<number>(0),
+    [resetOpen, setResetOpen] = useState(false),
+    [resetText, setResetText] = useState(""),
+    [resetBusy, setResetBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const refreshId = useRef(0);
 
@@ -216,6 +220,7 @@ function App() {
     password_required: t("Yeni hesap için parola girin.", "A new account needs a password."),
     checksum: t("SHA-256 özeti eşleşmedi veya geçersiz.", "The SHA-256 checksum is invalid or does not match."),
     invalid: t("Gönderilen alanlar geçersiz.", "The submitted fields are invalid."),
+    confirm: t("Onay metni eşleşmiyor.", "Confirmation text does not match."),
     role: t("Bu işlem için yetkiniz yok.", "You do not have permission for this action."),
     missing: t("Kayıt bulunamadı.", "The record was not found."),
     pdf: t(
@@ -346,6 +351,7 @@ function App() {
     ["accounts", t("Kullanıcılar", "Accounts"), UsersRound, true],
     ["audit", t("Denetim kaydı", "Audit log"), History, true],
     ["branding", t("Görünüm", "Branding"), Settings2, true],
+    ["data", t("Veri yönetimi", "Data management"), Database, true],
   ] as const;
   const page = route.page;
   const title = nav.find((item) => item[0] === page)?.[1] || t("Genel bakış", "Overview");
@@ -896,6 +902,21 @@ function App() {
                 {errorsAndSave}
               </form>
             )}
+            {page === "data" && admin && (
+              <section className="card">
+                <h2>{t("Tüm verileri sıfırla", "Reset all data")}</h2>
+                <p>
+                  {t(
+                    "Cihazlar, analizler, rapor dosyaları, görevler, geçmiş, zamanlamalar, şifreli yedekler ve diğer kullanıcılar silinir; görünüm varsayılana döner. Oturum açtığınız yönetici hesabı korunur. Bu işlem geri alınamaz.",
+                    "Devices, analyses, report files, tasks, history, schedules, encrypted backups and other accounts are removed; branding returns to defaults. Your signed-in administrator account is kept. This cannot be undone.",
+                  )}
+                </p>
+                <button className="plain" onClick={() => { setResetText(""); setResetOpen(true); }}>
+                  <Database />
+                  {t("Tüm verileri sıfırla", "Reset all data")}
+                </button>
+              </section>
+            )}
           </>
         )}
       </main>
@@ -1051,6 +1072,55 @@ function App() {
               </>
             )}
             {errorsAndSave}
+          </form>
+        </dialog>
+      )}
+      {resetOpen && (
+        <dialog open className="reset-dialog">
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (resetText !== "RESET_ALL_DATA") return;
+              setResetBusy(true);
+              try {
+                await api("reset", "POST", { confirm: resetText });
+                setResetOpen(false);
+                setResetBusy(false);
+                await refresh("");
+                navigate("overview");
+                msg(t("Tüm veriler sıfırlandı.", "All data was reset."));
+              } catch (error) {
+                setResetBusy(false);
+                msg(errors[(error as Error).message] || t("Sıfırlanamadı", "Reset failed"));
+              }
+            }}
+          >
+            <h2>{t("Tüm verileri sıfırla", "Reset all data")}</h2>
+            <p>
+              {t(
+                "Bu işlem geri alınamaz. Devam etmek için RESET_ALL_DATA yazın.",
+                "This cannot be undone. Type RESET_ALL_DATA to continue.",
+              )}
+            </p>
+            <label>
+              {t("Onay", "Confirmation")}
+              <input
+                name="confirm"
+                value={resetText}
+                onChange={(e) => setResetText(e.target.value)}
+                autoComplete="off"
+                placeholder="RESET_ALL_DATA"
+                required
+              />
+            </label>
+            <div className="downloads">
+              <button type="button" className="plain" disabled={resetBusy} onClick={() => setResetOpen(false)}>
+                {t("Vazgeç", "Cancel")}
+              </button>
+              <button type="submit" disabled={resetBusy || resetText !== "RESET_ALL_DATA"}>
+                {t("Sıfırla", "Reset")}
+              </button>
+            </div>
           </form>
         </dialog>
       )}
