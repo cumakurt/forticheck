@@ -30,7 +30,7 @@ class SecurityGraph:
     """Directed graph modeling network topology and firewall policy edges."""
 
     def __init__(self) -> None:
-        self.graph = nx.MultiDiGraph()
+        self.graph: nx.MultiDiGraph[str] = nx.MultiDiGraph()
         self.zone_map: dict[str, Zone] = {}
 
     def build_from_device(self, device: Device, resolver: ObjectResolver) -> None:
@@ -156,7 +156,7 @@ class SecurityGraph:
     def get_trust_level(self, node: str) -> int:
         """Get the trust level of a node."""
         data = self.graph.nodes.get(node, {})
-        return data.get("trust_level", 50)
+        return int(data.get("trust_level", 50))
 
     def get_outgoing_policies(self, node: str) -> list[dict[str, Any]]:
         """Get all outgoing policy edges from a node."""
@@ -174,9 +174,9 @@ class SecurityGraph:
                 edges.append({"source": src, "target": node, **data})
         return edges
 
-    def get_zone_pairs(self) -> list[tuple[str, str, list[dict]]]:
+    def get_zone_pairs(self) -> list[tuple[str, str, list[dict[str, Any]]]]:
         """Get all zone pairs with their policy edges."""
-        pairs: dict[tuple[str, str], list[dict]] = {}
+        pairs: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for src, dst, data in self.graph.edges(data=True):
             key = (src, dst)
             pairs.setdefault(key, []).append(data)

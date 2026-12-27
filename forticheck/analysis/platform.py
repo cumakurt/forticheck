@@ -123,12 +123,12 @@ class PlatformAnalyzer:
         }
         return findings, inventory
 
-    def _identity(self, parser, findings) -> dict[str, Any]:
+    def _identity(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         tacacs = []
         clear_tacacs = []
         for server in _rows(parser, "user tacacs+", "user tacacs"):
             transport = _text(server.get("transport-protocol") or server.get("interface-select-method")).lower()
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(server),
                 "server": _text(server.get("server")),
                 "transport": transport or "tcp",
@@ -203,15 +203,13 @@ class PlatformAnalyzer:
             "saml": saml,
         }
 
-    def _profiles(self, parser, findings) -> dict[str, Any]:
+    def _profiles(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         weak_app = []
         for profile in _rows(parser, "application list"):
             entries = _nested(profile, "entries")
             actions = [_text(entry.get("action")).lower() for entry in entries]
             unknown = _text(profile.get("unknown-application-action") or "pass").lower()
-            if entries and actions and all(action in WEAK_APP for action in actions):
-                weak_app.append(_name(profile))
-            elif not entries and unknown in WEAK_APP:
+            if entries and actions and all(action in WEAK_APP for action in actions) or not entries and unknown in WEAK_APP:
                 weak_app.append(_name(profile))
         weak_dlp = []
         for sensor in _rows(parser, "dlp sensor", "dlp profile"):
@@ -325,13 +323,13 @@ class PlatformAnalyzer:
             "weak": weak,
         }
 
-    def _planes(self, parser, findings) -> dict[str, Any]:
+    def _planes(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         snat = []
         wide_snat = []
         for policy in _rows(parser, "firewall central-snat-map"):
             src = [item.lower() for item in _tokens(policy.get("orig-addr") or ["all"])]
             dst = [item.lower() for item in _tokens(policy.get("dst-addr") or ["all"])]
-            row = {"id": _name(policy), "orig_addr": src, "dst_addr": dst}
+            row: dict[str, Any] = {"id": _name(policy), "orig_addr": src, "dst_addr": dst}
             snat.append(row)
             if "all" in src and "all" in dst:
                 wide_snat.append(row["id"])
@@ -417,13 +415,13 @@ class PlatformAnalyzer:
             "access_proxy": proxies,
         }
 
-    def _routing(self, parser, findings) -> dict[str, Any]:
+    def _routing(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         bgp = _settings(parser, "router bgp")
         neighbors = []
         open_bgp = []
         for neighbor in _nested(bgp, "neighbor"):
             password = bool(neighbor.get("password") or neighbor.get("key"))
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(neighbor),
                 "remote_as": _text(neighbor.get("remote-as")),
                 "password": password,
@@ -486,7 +484,7 @@ class PlatformAnalyzer:
             "rip": rip_present,
         }
 
-    def _fabric(self, parser, findings) -> dict[str, Any]:
+    def _fabric(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         csf = _settings(parser, "system csf")
         enabled = _on(csf.get("status"), "disable")
         password = bool(csf.get("group-password") or csf.get("password"))
@@ -533,7 +531,7 @@ class PlatformAnalyzer:
             "wtps": wtps,
         }
 
-    def _services(self, parser, findings) -> dict[str, Any]:
+    def _services(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         wan = {_name(iface) for iface in parser.get_system_interfaces() if _wan(iface)}
         dns_wan = []
         extra = []
@@ -546,10 +544,10 @@ class PlatformAnalyzer:
         dhcp = []
         wan_dhcp = []
         for server in _rows(parser, "system dhcp server"):
-            iface = _text(server.get("interface"))
-            row = {"id": _name(server), "interface": iface, "status": _text(server.get("status") or "enable")}
+            interface_name = _text(server.get("interface"))
+            row = {"id": _name(server), "interface": interface_name, "status": _text(server.get("status") or "enable")}
             dhcp.append(row)
-            if iface in wan and row["status"] != "disable":
+            if interface_name in wan and row["status"] != "disable":
                 wan_dhcp.append(row["id"])
         ntp = _settings(parser, "system ntp")
         ntp_on = _on(ntp.get("ntpsync"), "disable")
@@ -696,7 +694,7 @@ class PlatformAnalyzer:
             "accprofiles": wide_profiles,
         }
 
-    def _tunnels(self, parser, findings) -> dict[str, Any]:
+    def _tunnels(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         ikev1 = []
         for phase1 in _rows(parser, "vpn ipsec phase1-interface", "vpn ipsec phase1"):
             version = _text(phase1.get("ike-version") or "").strip()

@@ -3,6 +3,7 @@
 import os
 import secrets
 import shlex
+import socket
 import sys
 import webbrowser
 from pathlib import Path
@@ -55,7 +56,7 @@ def launch_browser(url: str) -> None:
 
 
 class PortalServer(uvicorn.Server):
-    async def startup(self, sockets=None):
+    async def startup(self, sockets: list[socket.socket] | None=None) -> None:
         await super().startup(sockets=sockets)
         if self.started:
             url = f"http://{self.config.host}:{self.config.port}"

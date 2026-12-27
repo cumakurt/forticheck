@@ -7,6 +7,7 @@ import json
 import shlex
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import quote
 
 from forticheck.normalizer.policy import PolicyNormalizer
@@ -101,19 +102,19 @@ class Inventory:
     scope: str | None = None
     nested: bool = False
     errors: list[str] = field(default_factory=list)
-    counts: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))
-    policies: dict[str, dict] = field(default_factory=dict)
+    counts: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    policies: dict[str, dict[str, Any]] = field(default_factory=dict)
     rule_fields: dict[str, dict[str, list[str]]] = field(default_factory=dict)
-    schedules: dict[tuple[str, str], dict] = field(default_factory=dict)
-    sdwan: dict[str, dict] = field(default_factory=lambda: defaultdict(dict))
+    schedules: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    sdwan: dict[str, dict[str, Any]] = field(default_factory=lambda: defaultdict(dict))
     groups: dict[tuple[str, str], dict[str, list[str]]] = field(default_factory=lambda: defaultdict(dict))
-    objects: dict[str, dict[str, dict[str, list[str]]]] = field(default_factory=lambda: defaultdict(dict))
+    objects: dict[str, dict[str, dict[str, dict[str, list[str]]]]] = field(default_factory=lambda: defaultdict(dict))
     snapshot: dict[str, str] = field(default_factory=dict)
     certificates: list[tuple[str, str, bytes]] = field(default_factory=list)
     sections: set[str] = field(default_factory=set)
 
     def select_vdom(self, domain: str) -> None:
-        if not self.counts.get(domain, {}).get("tables"):
+        if domain not in self.counts or not self.counts[domain]["tables"]:
             raise ValueError("No firewall policy table for the selected VDOM")
         self.scope = domain
         self.counts = {domain: self.counts[domain]}
@@ -138,7 +139,7 @@ class Inventory:
             domain = fields.get("vdom", [domain])[0]
         if section in CERTIFICATES:
             self.certificates.append(
-                (domain, name, " ".join(fields.get("certificate", [])).encode())
+                (domain, name or "", " ".join(fields.get("certificate", [])).encode())
             )
             return
         if section not in ALLOWED or not block.valid:
@@ -159,7 +160,7 @@ class Inventory:
         } and name:
             self.objects[domain].setdefault(section, {})[name] = fields
         elif section == ONETIME:
-            self.schedules[domain, name] = {k: " ".join(v) for k, v in fields.items()}
+            self.schedules[domain, name or ""] = {k: " ".join(v) for k, v in fields.items()}
         elif section == SDWAN:
             self.sdwan[domain]["enabled"] = fields.get("status") == ["enable"]
         elif section in {MEMBERS, HEALTH}:
@@ -326,12 +327,12 @@ def inspect_backup(data: bytes) -> Inventory:
     return result
 
 
-def compare(before: dict[str, str], after: dict[str, str]) -> dict:
+def compare(before: dict[str, str], after: dict[str, str]) -> dict[str, Any]:
     """Compare safe inventory fingerprints. Count moves within retained policies only."""
 
-    def ranks(snapshot: dict, other: dict) -> dict:
+    def ranks(snapshot: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
         positions = {}
-        counters = Counter()
+        counters: Counter[str] = Counter()
         for key in snapshot:
             domain, section, _ = key.split("/")
             if key in other and section in {quote(POLICY), quote(POLICY6)}:

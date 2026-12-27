@@ -153,7 +153,7 @@ class CoverageAnalyzer:
         }
         return findings, inventory
 
-    def _identity(self, parser, device: Device, findings) -> dict[str, Any]:
+    def _identity(self, parser: FortiGateParser, device: Device, findings: list[Finding]) -> dict[str, Any]:
         identity_policies = []
         unrestricted = []
         for policy in device.all_policies:
@@ -206,7 +206,7 @@ class CoverageAnalyzer:
             ],
         }
 
-    def _utm(self, parser, device: Device, findings) -> dict[str, Any]:
+    def _utm(self, parser: FortiGateParser, device: Device, findings: list[Finding]) -> dict[str, Any]:
         bypass = []
         dns_gap = []
         for policy in device.all_policies:
@@ -249,11 +249,11 @@ class CoverageAnalyzer:
             )
         return {"ok": not bypass, "utm_disabled": bypass, "dns_filter_gaps": dns_gap}
 
-    def _profile_content(self, parser, findings) -> dict[str, Any]:
+    def _profile_content(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         weak_av = []
         for profile in _rows(parser, "antivirus profile"):
             actions = []
-            for key, value in profile.items():
+            for value in profile.values():
                 if isinstance(value, dict):
                     actions.append(_text(value.get("av-scan") or value.get("options")).lower())
                     actions.append(_text(value.get("quarantine")).lower())
@@ -262,12 +262,10 @@ class CoverageAnalyzer:
                 weak_av.append(_name(profile))
         weak_ips = []
         for sensor in _rows(parser, "ips sensor"):
-            entries = sensor.get("entries") if isinstance(sensor.get("entries"), list) else []
+            entries = sensor["entries"] if isinstance(sensor.get("entries"), list) else []
             actions = [_text(entry.get("action")).lower() for entry in entries if isinstance(entry, dict)]
             default = _text(sensor.get("block-malicious-url") or sensor.get("scan-botnet-connections")).lower()
-            if entries and actions and all(action in {"", "pass", "default"} for action in actions):
-                weak_ips.append(_name(sensor))
-            elif not entries and default in {"", "disable"}:
+            if entries and actions and all(action in {"", "pass", "default"} for action in actions) or not entries and default in {"", "disable"}:
                 weak_ips.append(_name(sensor))
         weak_web = []
         for profile in _rows(parser, "webfilter profile"):
@@ -345,7 +343,7 @@ class CoverageAnalyzer:
             "weak": weak,
         }
 
-    def _auth_servers(self, parser, findings) -> dict[str, Any]:
+    def _auth_servers(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         ldap = []
         clear_ldap = []
         for server in parser.get_user_ldap():
@@ -396,7 +394,7 @@ class CoverageAnalyzer:
             )
         return {"ok": not clear_ldap, "ldap": ldap, "radius": radius}
 
-    def _api_users(self, parser, findings) -> dict[str, Any]:
+    def _api_users(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         rows = []
         missing = []
         for user in _rows(parser, "system api-user"):
@@ -406,7 +404,7 @@ class CoverageAnalyzer:
                 if _text(user.get(f"trusthost{index}"))
                 and not _text(user.get(f"trusthost{index}")).startswith("0.0.0.0")
             ]
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(user),
                 "profile": _text(user.get("accprofile")),
                 "trusted_hosts": hosts,
@@ -449,7 +447,7 @@ class CoverageAnalyzer:
             )
         return {"ok": not missing and not privileged, "users": rows}
 
-    def _ssl_vpn(self, parser, device: Device, findings) -> dict[str, Any]:
+    def _ssl_vpn(self, parser: FortiGateParser, device: Device, findings: list[Finding]) -> dict[str, Any]:
         settings = parser.get_vpn_ssl_settings() or {}
         enabled = bool(settings) and _on(settings.get("status"), "enable")
         force_mfa = _on(settings.get("force-two-factor"), "disable")
@@ -459,7 +457,7 @@ class CoverageAnalyzer:
         for portal in _rows(parser, "vpn ssl web portal"):
             split_on = _on(portal.get("split-tunneling"), "disable")
             host_check = _on(portal.get("host-check"), "disable")
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(portal),
                 "tunnel_mode": _on(portal.get("tunnel-mode"), "enable"),
                 "web_mode": _on(portal.get("web-mode"), "disable"),
@@ -507,7 +505,7 @@ class CoverageAnalyzer:
             "tunnels": ssl_tunnels,
         }
 
-    def _ha(self, parser, device: Device, findings) -> dict[str, Any]:
+    def _ha(self, parser: FortiGateParser, device: Device, findings: list[Finding]) -> dict[str, Any]:
         settings = _settings(parser, "system ha")
         mode = device.ha_mode.value
         clustered = mode != "standalone"
@@ -558,7 +556,7 @@ class CoverageAnalyzer:
             "hbdev": _tokens(settings.get("hbdev")),
         }
 
-    def _automation(self, parser, findings) -> dict[str, Any]:
+    def _automation(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         stitches = []
         risky = []
         actions = {_name(row): row for row in _rows(parser, "system automation-action")}
@@ -569,7 +567,7 @@ class CoverageAnalyzer:
                 action = actions.get(name) or {}
                 scripts.append(_text(action.get("script") or action.get("uri") or action.get("email-to")))
             blob = " ".join(scripts).lower()
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(stitch),
                 "status": _text(stitch.get("status") or "enable"),
                 "trigger": _text(stitch.get("trigger")),
@@ -594,7 +592,7 @@ class CoverageAnalyzer:
             )
         return {"ok": not risky, "stitches": stitches, "risky": risky}
 
-    def _proxy(self, parser, findings) -> dict[str, Any]:
+    def _proxy(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         explicit = _settings(parser, "web-proxy explicit")
         policies = []
         wide = []
@@ -602,7 +600,7 @@ class CoverageAnalyzer:
             src = _tokens(policy.get("srcaddr") or ["all"])
             dst = _tokens(policy.get("dstaddr") or ["all"])
             service = _tokens(policy.get("service") or ["ALL"])
-            row = {
+            row: dict[str, Any] = {
                 "id": _name(policy),
                 "srcaddr": src,
                 "dstaddr": dst,
@@ -640,12 +638,12 @@ class CoverageAnalyzer:
             "policies": policies,
         }
 
-    def _wireless(self, parser, findings) -> dict[str, Any]:
+    def _wireless(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         ssids = []
         open_ssids = []
         for vap in _rows(parser, "wireless-controller vap"):
             security = _text(vap.get("security") or "wpa2-only-personal").lower()
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(vap),
                 "ssid": _text(vap.get("ssid") or _name(vap)),
                 "security": security,
@@ -670,7 +668,7 @@ class CoverageAnalyzer:
             )
         return {"ok": not open_ssids, "ssids": ssids}
 
-    def _certificates(self, parser, findings) -> dict[str, Any]:
+    def _certificates(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         today = datetime.now(UTC).date()
         rows = []
         expired = []
@@ -719,7 +717,7 @@ class CoverageAnalyzer:
             )
         return {"ok": not expired, "certificates": rows, "expired": expired, "renew": renew}
 
-    def _system(self, parser, findings) -> dict[str, Any]:
+    def _system(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         glob = _settings(parser, "system global")
         password = _settings(parser, "system password-policy")
 
@@ -802,7 +800,7 @@ class CoverageAnalyzer:
             "inspection_mode": _text(_settings(parser, "system settings").get("inspection-mode")),
         }
 
-    def _routes(self, parser, device: Device) -> dict[str, Any]:
+    def _routes(self, parser: FortiGateParser, device: Device) -> dict[str, Any]:
         policy_routes = [
             {
                 "id": _name(row),

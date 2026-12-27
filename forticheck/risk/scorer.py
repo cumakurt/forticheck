@@ -7,7 +7,6 @@ import logging
 from forticheck.graph.builder import SecurityGraph
 from forticheck.models.canonical import Device, PolicyAction, ServiceSensitivity
 from forticheck.models.findings import (
-    AnalysisResult,
     Finding,
     FindingCategory,
     RiskScoreBreakdown,

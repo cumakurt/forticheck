@@ -1,19 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import type { AnalysisRecord } from "./analysis-types";
+import { useEffect, useMemo, useState } from "react";
 import { NetworkBoard, NatBoard, SecretsBoard } from "./hygiene";
-import { Mark, type MarkName } from "./marks";
+import { Mark } from "./marks";
 import { Rules } from "./rules";
 import {
-  Analysis,
-  Archive,
   ConfirmDialog,
   Translate,
   api,
   downloadAnalysis,
   downloadBundle,
   go,
-  pct,
   stamp,
+  severityLabel,
+  Task,
   text,
 } from "./shared";
 import {
@@ -41,481 +40,10 @@ import {
   ZoneBoard,
   findingsOf,
 } from "./inspect";
+import { formatMarks } from "./formats";
+import { Table, ManagementView } from "./management";
 
 type Labels = Record<string, string>;
-
-const formatMarks: Record<string, MarkName> = {
-  html: "html",
-  json: "json",
-  pdf: "pdf",
-  xlsx: "xlsx",
-  docx: "docx",
-  conf: "remediation",
-  zip: "zip",
-};
-
-export function AnalysesPage({
-  device,
-  deviceName,
-  t,
-  labels,
-  readonly,
-  admin,
-  errors,
-  onError,
-  onSaved,
-}: {
-  device: string;
-  deviceName: string;
-  t: Translate;
-  labels: Labels;
-  readonly: boolean;
-  admin: boolean;
-  errors: Record<string, string>;
-  onError: (message: string) => void;
-  onSaved: () => void;
-}) {
-  const [tool, setTool] = useState<"analyze" | "manage" | "diff" | "import" | "rules">("analyze");
-  const [ruleAudit, setRuleAudit] = useState<any>(null);
-  const [archive, setArchive] = useState<Archive>({ total: 0, page: 1, size: 20, rows: [] });
-  const [kind, setKind] = useState("");
-  const [archived, setArchived] = useState(false);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
-  const requestId = useRef(0);
-
-  async function load(page = archive.page) {
-    const request = ++requestId.current;
-    const params = new URLSearchParams({
-      page: String(page),
-      q: query,
-      kind,
-      archived: String(archived),
-    });
-    if (device) params.set("device", device);
-    try {
-      const result = await api("analyses?" + params.toString());
-      if (request === requestId.current) setArchive(result);
-    } catch {
-      if (request === requestId.current) onError(t("Analizler yüklenemedi.", "Could not load analyses."));
-    }
-  }
-
-  useEffect(() => {
-    load(1);
-    return () => {
-      requestId.current++;
-    };
-  }, [device, kind, archived]);
-
-  async function submit(form: React.FormEvent<HTMLFormElement>) {
-    form.preventDefault();
-    const fd = new FormData(form.currentTarget);
-    setBusy(true);
-    try {
-      if (tool === "import") {
-        const result = await api("analyses/import", "POST", fd);
-        const first = result.reports?.[0]?.id;
-        await load(1);
-        onSaved();
-        if (first) go("analyses/" + first);
-      } else if (tool === "rules") {
-        setRuleAudit(await api("analyses/rules", "POST", fd));
-      } else {
-        const result = await api("analyses/" + tool, "POST", fd);
-        await load(1);
-        onSaved();
-        go("analyses/" + result.id);
-      }
-    } catch (error) {
-      onError(errors[(error as Error).message] || t("İşlem tamamlanamadı.", "The action failed."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeReport() {
-    const target = pendingDelete;
-    if (target === null) return;
-    setPendingDelete(null);
-    try {
-      await api("analyses/" + target, "DELETE");
-      const targetPage = archive.rows.length === 1 && archive.page > 1 ? archive.page - 1 : archive.page;
-      await load(targetPage);
-      onSaved();
-      onError(t("Analiz silindi.", "Analysis deleted."));
-    } catch (error) {
-      onError(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
-    }
-  }
-
-  return (
-    <>
-      {!readonly && (
-        <section className="card">
-          <div className="row">
-            <h2>{t("Yeni çalışma", "New run")}</h2>
-            <div className="tool-switch">
-              {(["analyze", "manage", "diff", "import", "rules"] as const).map((item) => (
-                <button key={item} type="button" className={tool === item ? "" : "plain"} onClick={() => setTool(item)}>
-                  {item === "import"
-                    ? t("Rapor içe aktar", "Import reports")
-                    : item === "rules"
-                      ? t("Kural incelemesi", "Rule review")
-                      : labels[item]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <form onSubmit={submit} className="analysis-form">
-            {tool === "import" ? (
-              <div className="form-block">
-                <h3>{t("Rapor dosyaları", "Report files")}</h3>
-                <label className="wide">
-                  {t("FortiCheck HTML veya JSON", "FortiCheck HTML or JSON")}
-                  <input type="file" name="files" accept=".html,.json" multiple required />
-                </label>
-              </div>
-            ) : tool === "rules" ? (
-              <div className="form-block">
-                <h3>{t("Yedek", "Backup")}</h3>
-                <label>
-                  FortiGate (.conf · 8 MB)
-                  <input type="file" name="backup" required />
-                </label>
-                <label>
-                  VDOM
-                  <input name="vdom" maxLength={80} placeholder="root" />
-                </label>
-              </div>
-            ) : tool === "diff" ? (
-              <div className="form-block">
-                <h3>{t("Karşılaştırılacak yedekler", "Backups to compare")}</h3>
-                <label>
-                  {t("Önceki yedek", "Previous backup")}
-                  <input type="file" name="before" required />
-                </label>
-                <label>
-                  {t("Sonraki yedek", "Next backup")}
-                  <input type="file" name="after" required />
-                </label>
-                <label>
-                  VDOM
-                  <input name="vdom" maxLength={80} placeholder="root" />
-                </label>
-              </div>
-            ) : (
-              <>
-                <div className="form-block">
-                  <h3>{t("Yedek", "Backup")}</h3>
-                  <label>
-                    {t("Cihaz", "Device")}
-                    <input name="name" defaultValue={deviceName} maxLength={80} />
-                  </label>
-                  <label>
-                    FortiGate (.conf · 8 MB)
-                    <input type="file" name="backup" required />
-                  </label>
-                  <label className="wide">
-                    {t("İsteğe bağlı yönetişim kaydı", "Optional governance register")} (.yaml)
-                    <input type="file" name="metadata_file" />
-                  </label>
-                </div>
-                {tool === "analyze" && (
-                  <>
-                    <div className="form-block">
-                      <h3>{t("Değerlendirme kapsamı", "Assessment scope")}</h3>
-                      <label>
-                        {t("Bölge güven seviyeleri", "Zone trust levels")} (.yaml)
-                        <input type="file" name="zones_trust" />
-                      </label>
-                      <label>
-                        {t("Özel kurallar", "Custom rules")} (.yaml)
-                        <input type="file" name="rules" />
-                      </label>
-                      <label>
-                        {t("En düşük önem", "Minimum severity")}
-                        <select name="min_severity" defaultValue="">
-                          <option value="">{t("Tümü", "All findings")}</option>
-                          {["info", "low", "medium", "high", "critical"].map((level) => (
-                            <option key={level} value={level}>
-                              {level}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        VDOM
-                        <input name="vdom" maxLength={80} placeholder="root" />
-                      </label>
-                      <label className="check wide">
-                        <input type="checkbox" name="all_vdoms" value="true" />
-                        {t("Tüm VDOM'ları tara", "Scan every VDOM")}
-                      </label>
-                      <label className="check wide">
-                        <input type="checkbox" name="retain_backup" value="true" />
-                        {t("Yedeği şifreli sakla", "Keep an encrypted backup")}
-                      </label>
-                    </div>
-                    <div className="form-block">
-                      <h3>{t("Hedef ve istisnalar", "Targets and exceptions")}</h3>
-                      <label>
-                        {t("Hedef IP listesi", "Target IP list")} (.txt)
-                        <input type="file" name="targets" accept=".txt,.csv" />
-                      </label>
-                      <label>
-                        {t("Kabul edilen riskler", "Accepted risks")} (.yaml)
-                        <input type="file" name="exceptions" accept=".yaml,.yml" />
-                      </label>
-                      <label className="wide">
-                        {t("Hedef adresler", "Target addresses")}
-                        <textarea name="targets_text" rows={3} placeholder="10.1.1.10&#10;10.20.1.0/24" />
-                      </label>
-                      <label className="check wide">
-                        <input type="checkbox" name="only_target" value="true" />
-                        {t("Yalnızca hedef kurallar", "Only target rules")}
-                      </label>
-                    </div>
-                  </>
-                )}
-                <div className="form-block">
-                  <h3>{t("Ek kanıtlar", "Additional evidence")}</h3>
-                  <label>
-                    {t("Onaylı taban yedek", "Approved baseline")}
-                    <input type="file" name="baseline" />
-                  </label>
-                  <label>
-                    {t("HA eş yedekleri", "HA peer backups")}
-                    <input type="file" name="peers" multiple />
-                  </label>
-                  <label>
-                    {t("Sertifikalar", "Certificates")} (PEM / DER)
-                    <input type="file" name="certificates" multiple />
-                  </label>
-                  <label>
-                    SHA-256
-                    <input name="checksum" maxLength={64} pattern="[A-Fa-f0-9]{64}" />
-                  </label>
-                </div>
-              </>
-            )}
-            <button disabled={busy}>
-              {tool === "import" ? t("İçe aktar", "Import") : tool === "rules" ? t("İncele", "Review") : labels[tool]}
-              <ChevronRight />
-            </button>
-          </form>
-        </section>
-      )}
-      {ruleAudit && (
-        <Rules t={t} audit={ruleAudit} policies={[]} findings={[]} />
-      )}
-      <section className="card">
-        <div className="row">
-          <h2>
-            {t("Analiz arşivi", "Analysis archive")} · {archive.total}
-          </h2>
-          <button className="plain" onClick={() => load(archive.page)}>
-            {t("Yenile", "Refresh")}
-          </button>
-        </div>
-        <div className="toolbar">
-          <input
-            placeholder={t("Cihaz veya kayıt ara", "Find device or ID")}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") load(1);
-            }}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">{t("Tüm türler", "All kinds")}</option>
-            {["analyze", "manage", "diff"].map((item) => (
-              <option key={item} value={item}>
-                {labels[item]}
-              </option>
-            ))}
-          </select>
-          <label className="check">
-            <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
-            {t("Arşivlenenler", "Archived")}
-          </label>
-          <button type="button" className="plain" onClick={() => load(1)}>
-            {t("Filtrele", "Filter")}
-          </button>
-        </div>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                {[
-                  "#",
-                  t("Cihaz", "Device"),
-                  t("Tür", "Kind"),
-                  t("Kaynak", "Origin"),
-                  t("Özet", "Summary"),
-                  "UTC",
-                  "",
-                ].map((heading) => (
-                  <th key={heading}>{heading}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {!archive.rows.length && (
-                <tr>
-                  <td colSpan={7}>{t("Bu filtreyle kayıt bulunamadı.", "No records match these filters.")}</td>
-                </tr>
-              )}
-              {archive.rows.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <button className="link" onClick={() => go("analyses/" + row.id)}>
-                      {row.id}
-                    </button>
-                  </td>
-                  <td>
-                    <button className="link" onClick={() => go("analyses/" + row.id)}>
-                      {row.device}
-                    </button>
-                  </td>
-                  <td>
-                    <span className={"kind-pill " + (row.kind === "analyze" ? "" : row.kind)}>
-                      {labels[row.kind] || row.kind}
-                    </span>
-                  </td>
-                  <td>{labels[row.origin] || row.origin}</td>
-                  <td>
-                    {row.kind === "diff"
-                      ? `+${row.summary.added} / -${row.summary.removed} / ~${row.summary.changed}`
-                      : `${row.summary.policies ?? "—"} · ${row.summary.pending ?? "—"}${
-                          row.summary.risk != null ? " · " + row.summary.risk : ""
-                        }`}
-                  </td>
-                  <td>{stamp(row.observed)}</td>
-                  <td>
-                    <div className="downloads">
-                      <button type="button" className="plain" onClick={() => go("analyses/" + row.id)}>
-                        {t("Aç", "Open")}
-                      </button>
-                      {!readonly &&
-                        row.formats.map((format) => (
-                          <button
-                            key={format}
-                            type="button"
-                            className="plain"
-                            onClick={() =>
-                              downloadAnalysis(row.id, format).catch((error) =>
-                                onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
-                              )
-                            }
-                          >
-                            <Mark name={formatMarks[format] || "reports"} size={17} />
-                            {format.toUpperCase()}
-                          </button>
-                        ))}
-                      {!readonly && !!row.formats.length && (
-                        <button
-                          type="button"
-                          className="plain"
-                          onClick={() =>
-                            downloadBundle(row.id).catch((error) =>
-                              onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
-                            )
-                          }
-                        >
-                          <Mark name="zip" size={17} />
-                          ZIP
-                        </button>
-                      )}
-                      {admin && (
-                        <button
-                          type="button"
-                          className="plain"
-                          onClick={async () => {
-                            try {
-                              await api("analyses/" + row.id + "/archive?archived=" + String(!archived), "POST", {});
-                              await load(archive.page);
-                            } catch (error) {
-                              onError(errors[(error as Error).message] || t("İşlem tamamlanamadı.", "The action failed."));
-                            }
-                          }}
-                        >
-                          {archived ? t("Geri al", "Restore") : t("Arşivle", "Archive")}
-                        </button>
-                      )}
-                      {!readonly && (
-                        <button
-                          type="button"
-                          className="plain"
-                          onClick={() => setPendingDelete(row.id)}
-                        >
-                          <Mark name="delete" size={17} />
-                          {t("Sil", "Delete")}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="toolbar">
-          <button type="button" className="plain" disabled={archive.page <= 1} onClick={() => load(archive.page - 1)}>
-            {t("Önceki", "Previous")}
-          </button>
-          <small>
-            {archive.page} / {Math.max(1, Math.ceil(archive.total / archive.size))}
-          </small>
-          <button
-            type="button"
-            className="plain"
-            disabled={archive.page * archive.size >= archive.total}
-            onClick={() => load(archive.page + 1)}
-          >
-            {t("Sonraki", "Next")}
-          </button>
-        </div>
-      </section>
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        title={t("Analizi sil", "Delete analysis")}
-        message={t("Bu analiz silinsin mi?", "Delete this analysis?")}
-        confirmLabel={t("Sil", "Delete")}
-        cancelLabel={t("Vazgeç", "Cancel")}
-        onConfirm={removeReport}
-        onCancel={() => setPendingDelete(null)}
-      />
-    </>
-  );
-}
-
-function Table({ columns, rows }: { columns: string[]; rows: React.ReactNode[][] }) {
-  return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th key={column}>{column}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={index}>
-              {row.map((cell, cellIndex) => (
-                <td key={cellIndex}>{cell}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 export function AnalysisDetail({
   id,
   initialSection,
@@ -537,7 +65,8 @@ export function AnalysisDetail({
   onError: (message: string) => void;
   onSaved: () => void;
 }) {
-  const [record, setRecord] = useState<(Analysis & { payload: any; masked: boolean; tasks?: any[]; delta?: any; previous_id?: number | null; backup?: any }) | null>(null);
+  const [profile, setProfile] = useState("archive");
+  const [record, setRecord] = useState<AnalysisRecord | null>(null);
   const [section, setSection] = useState(initialSection || "overview");
   const [query, setQuery] = useState(initialParams?.finding || initialParams?.q || "");
   const [severity, setSeverity] = useState(initialParams?.severity || "");
@@ -551,16 +80,24 @@ export function AnalysisDetail({
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
+    let active = true;
     setLoadFailed(false);
-    api("analyses/" + id)
+    setRecord(null);
+    setProfile("archive");
+    api<AnalysisRecord>("analyses/" + id)
       .then((value) => {
+        if (!active) return;
         setRecord(value);
         setLoadFailed(false);
       })
       .catch((error) => {
+        if (!active) return;
         setLoadFailed(true);
         onError(errors[(error as Error).message] || t("Kayıt bulunamadı", "Record not found"));
       });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   useEffect(() => {
@@ -582,14 +119,19 @@ export function AnalysisDetail({
 
   function selectSection(next: string) {
     setSection(next);
+    requestAnimationFrame(() =>
+      document.getElementById("analysis-start")?.scrollIntoView({ block: "start" }),
+    );
     window.history.replaceState(null, "", `#/analyses/${id}/${next}`);
   }
 
   const payload = record?.payload;
   const management = payload?.management || (record?.kind === "manage" ? payload : null);
+  const changes =
+    section === "added" || section === "removed" || section === "changed" ? (payload?.[section] ?? []) : [];
   const findings = findingsOf(payload);
   const visible = useMemo(() => {
-    const filtered = findings.filter((finding: any) => {
+    const filtered = findings.filter((finding) => {
       const hay = [
         finding.id,
         finding.title,
@@ -607,18 +149,29 @@ export function AnalysisDetail({
       );
     });
     if (sort === "risk")
-      return [...filtered].sort((a: any, b: any) => Number(b.risk_score || 0) - Number(a.risk_score || 0));
+      return [...filtered].sort((a, b) => Number(b.risk_score || 0) - Number(a.risk_score || 0));
     if (sort === "severity") {
       const rank: Record<string, number> = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
-      return [...filtered].sort(
-        (a: any, b: any) => (rank[b.severity] || 0) - (rank[a.severity] || 0),
-      );
+      return [...filtered].sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0));
     }
     return filtered;
   }, [findings, query, severity, category, zone, sort]);
+  const [offset, setOffset] = useState(0);
+  useEffect(() => setOffset(0), [query, zone, severity, category, sort]);
+  const tasksByRef = useMemo(() => {
+    const index = new Map<string, Task>();
+    for (const task of record?.tasks || []) index.set(task.ref, task);
+    return index;
+  }, [record?.tasks]);
+  const taskScope = payload?.analysis_scope?.task_scope;
+  const taskKey = (category: string, findingId: string) =>
+    ["finding", ...(taskScope ? [taskScope] : []), category, findingId]
+      .map((v) =>
+        encodeURIComponent(v).replace(/[!'()*]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase()),
+      )
+      .join("/");
   const zonesInFindings = useMemo(
-    () =>
-      [...new Set(findings.flatMap((finding: any) => finding.affected_zones || []))].sort() as string[],
+    () => [...new Set(findings.flatMap((finding) => finding.affected_zones || []))].sort() as string[],
     [findings],
   );
 
@@ -648,7 +201,12 @@ export function AnalysisDetail({
         {loadFailed ? (
           <>
             <h2>{t("Kayıt bulunamadı", "Record not found")}</h2>
-            <p>{t("Bu analiz silinmiş veya erişilemiyor olabilir.", "This analysis may be deleted or unavailable.")}</p>
+            <p>
+              {t(
+                "Bu analiz silinmiş veya erişilemiyor olabilir.",
+                "This analysis may be deleted or unavailable.",
+              )}
+            </p>
             <button type="button" className="plain" onClick={() => go("analyses")}>
               {t("Analizlere dön", "Back to analyses")}
             </button>
@@ -715,6 +273,28 @@ export function AnalysisDetail({
   )
     sections.push(["vdoms", "VDOM"]);
 
+  function showPage(next: number) {
+    setOffset(next);
+    document.getElementById("analysis-start")?.scrollIntoView();
+  }
+  const pager = visible.length > 50 && (
+    <div className="pager">
+      <button className="plain" disabled={!offset} onClick={() => showPage(offset - 50)}>
+        {t("Önceki", "Previous")}
+      </button>
+      <span>
+        {offset + 1}–{Math.min(offset + 50, visible.length)} / {visible.length}
+      </span>
+      <button
+        className="plain"
+        disabled={offset + 50 >= visible.length}
+        onClick={() => showPage(offset + 50)}
+      >
+        {t("Sonraki", "Next")}
+      </button>
+    </div>
+  );
+
   async function removeReport() {
     if (!record) return;
     setDeleting(true);
@@ -749,11 +329,32 @@ export function AnalysisDetail({
               · {labels[record.origin] || record.origin} · {stamp(record.observed)} UTC
               {payload?.device_vendor ? " · " + payload.device_vendor : ""}
               {payload?.firmware_version ? " · FortiOS " + payload.firmware_version : ""}
-              {payload?.analysis_timestamp ? " · " + t("analiz", "analysis") + " " + payload.analysis_timestamp : ""}
+              {payload?.analysis_timestamp &&
+              !payload.analysis_timestamp.endsWith("Z") &&
+              !payload.analysis_timestamp.includes("+")
+                ? " · " + t("Yerel analiz saati", "Local analysis time") + " " + payload.analysis_timestamp
+                : ""}
               {payload?.analysis_scope?.vdom ? " · VDOM " + payload.analysis_scope.vdom : ""}
             </p>
           </div>
           <div className="downloads">
+            {!readonly && record.kind !== "diff" && record.formats.includes("json") && (
+              <label>
+                {t("Rapor biçimi", "Report profile")}
+                <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+                  <option value="archive">
+                    {t("Özgün HTML/PDF · Teknik Office", "Original HTML/PDF · Technical Office")}
+                  </option>
+                  <option value="executive">{t("Yönetici özeti", "Executive summary")}</option>
+                  <option value="technical">{t("Teknik rapor", "Technical report")}</option>
+                </select>
+                {profile !== "archive" && (
+                  <small>
+                    {t("JSON ve ZIP özgün içeriği korur.", "JSON and ZIP retain the original content.")}
+                  </small>
+                )}
+              </label>
+            )}
             {!readonly &&
               (record.formats.length ? record.formats : ["html", "json", "pdf"]).map((format) => (
                 <button
@@ -761,7 +362,11 @@ export function AnalysisDetail({
                   type="button"
                   className="plain"
                   onClick={() =>
-                    downloadAnalysis(record.id, format).catch((error) =>
+                    downloadAnalysis(
+                      record.id,
+                      format,
+                      record.kind === "diff" ? "" : "?lang=" + t("tr", "en") + "&profile=" + profile,
+                    ).catch((error) =>
                       onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
                     )
                   }
@@ -805,11 +410,17 @@ export function AnalysisDetail({
                   className="plain"
                   onClick={async () => {
                     try {
-                      const result = await api("analyses/" + record.id + "/rerun", "POST", {});
+                      const result = await api<{ id: number }>(
+                        "analyses/" + record.id + "/rerun",
+                        "POST",
+                        {},
+                      );
                       onSaved();
                       go("analyses/" + result.id);
                     } catch (error) {
-                      onError(errors[(error as Error).message] || t("Yeniden çalıştırılamadı", "Could not rerun"));
+                      onError(
+                        errors[(error as Error).message] || t("Yeniden çalıştırılamadı", "Could not rerun"),
+                      );
                     }
                   }}
                 >
@@ -824,7 +435,9 @@ export function AnalysisDetail({
                       await api("analyses/" + record.id + "/backup", "DELETE");
                       setRecord(await api("analyses/" + id));
                     } catch (error) {
-                      onError(errors[(error as Error).message] || t("Yedek silinemedi", "Could not delete backup"));
+                      onError(
+                        errors[(error as Error).message] || t("Yedek silinemedi", "Could not delete backup"),
+                      );
                     }
                   }}
                 >
@@ -855,32 +468,24 @@ export function AnalysisDetail({
           </p>
         )}
       </section>
-      <div className="section-nav">
-        {(payload ? sections : sections.slice(0, 1)).map(([key, label], index, list) => {
-          const group =
-            key === "overview"
-              ? t("Özet", "Summary")
-              : key === "findings" || (key === "rules" && list[index - 1]?.[0] === "overview")
-                ? t("İnceleme", "Review")
-                : key === "paths"
-                  ? t("Erişim", "Access")
-                  : key === "users"
-                    ? t("Kimlik", "Identity")
-                    : key === "cis"
-                      ? t("Duruş", "Posture")
-                      : key === "targets"
-                        ? t("Envanter", "Inventory")
-                        : "";
-          return (
-            <span key={key} className="nav-item">
-              {group && <small>{group}</small>}
-              <button type="button" className={section === key ? "" : "plain"} onClick={() => selectSection(key)}>
-                {label}
-              </button>
-            </span>
-          );
-        })}
-      </div>
+      <SectionNav
+        sections={payload ? sections : sections.slice(0, 1)}
+        active={section}
+        choose={selectSection}
+        t={t}
+      />
+      <div id="analysis-start" className="analysis-start" />
+      {payload?.finding_summary?.minimum_severity && (
+        <p className="scope-banner">
+          {t("Dışa aktarım filtresi", "Export filter")} ·{" "}
+          {severityLabel(t, payload.finding_summary.minimum_severity)} · {findings.length} /{" "}
+          {payload.finding_summary.total ?? record.summary.findings?.toString()}{" "}
+          {t(
+            "bulgu gösteriliyor. Puanlar tam analize aittir.",
+            "findings shown. Scores reflect the full assessment.",
+          )}
+        </p>
+      )}
       {section === "overview" && !payload && (
         <section className="card">
           <h2>{t("Değerlendirme özeti", "Assessment summary")}</h2>
@@ -928,12 +533,14 @@ export function AnalysisDetail({
             <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
               <option value="">{t("Tüm önemler", "All severities")}</option>
               {["critical", "high", "medium", "low", "info"].map((level) => (
-                <option key={level}>{level}</option>
+                <option key={level} value={level}>
+                  {severityLabel(t, level)}
+                </option>
               ))}
             </select>
             <select value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">{t("Tüm kategoriler", "All categories")}</option>
-              {[...new Set(findings.map((finding: any) => finding.category))].map((item) => (
+              {[...new Set(findings.map((finding) => finding.category))].map((item) => (
                 <option key={String(item)} value={String(item)}>
                   {labels[String(item)] || String(item)}
                 </option>
@@ -968,9 +575,10 @@ export function AnalysisDetail({
           </div>
           <p>
             {visible.length} / {findings.length} {t("bulgu", "findings")}
-            {severity ? " · " + severity : ""}
+            {severity ? " · " + severityLabel(t, severity) : ""}
           </p>
-          {visible.map((finding: any) => (
+          {pager}
+          {visible.slice(offset, offset + 50).map((finding) => (
             <FindingCard
               key={finding.id}
               t={t}
@@ -978,14 +586,7 @@ export function AnalysisDetail({
               finding={finding}
               open={openFinding === finding.id}
               onToggle={() => setOpenFinding(openFinding === finding.id ? "" : finding.id)}
-              task={(record.tasks || []).find((item: any) => {
-                const ref = String(item.ref || "");
-                return (
-                  ref === "finding/" + finding.id ||
-                  ref === "finding/" + finding.category + "/" + finding.id ||
-                  (ref.startsWith("finding/") && ref.endsWith("/" + finding.id))
-                );
-              })}
+              task={tasksByRef.get(taskKey(finding.category, finding.id))}
               readonly={readonly}
               onSave={async (task) => {
                 try {
@@ -1002,12 +603,13 @@ export function AnalysisDetail({
               }}
             />
           ))}
+          {pager}
         </section>
       )}
-      {section === "rules" && (
-        <Rules t={t} audit={management.rule_audit} policies={management.policies} findings={findings} />
+      {section === "rules" && management && (
+        <Rules t={t} audit={management.rule_audit} policies={management.policies ?? []} findings={findings} />
       )}
-      {section === "deadlines" && (
+      {section === "deadlines" && management?.deadlines && (
         <section className="card">
           <h2>
             {t("Bitiş tarihleri", "Deadlines")} · {management.observed}
@@ -1028,7 +630,7 @@ export function AnalysisDetail({
               t("Kalan gün", "Days left"),
               t("Durum", "Status"),
             ]}
-            rows={management.deadlines.map((d: any) => [
+            rows={management.deadlines.map((d) => [
               d.vdom,
               d.id,
               d.schedule || t("Politika", "Policy"),
@@ -1040,7 +642,8 @@ export function AnalysisDetail({
         </section>
       )}
       {section === "sdwan" &&
-        management.sdwan.map((group: any) => (
+        management?.sdwan &&
+        management.sdwan.map((group) => (
           <section key={group.vdom} className="card">
             <h2>
               SD-WAN · {group.vdom} · {group.assigned}/{group.active}
@@ -1059,7 +662,7 @@ export function AnalysisDetail({
                 t("Sağlık kontrolleri", "Health checks"),
                 t("Durum", "Status"),
               ]}
-              rows={group.members.map((r: any) => [
+              rows={group.members.map((r) => [
                 r.id,
                 r.interface,
                 r.zone || "—",
@@ -1067,7 +670,7 @@ export function AnalysisDetail({
                 labels[r.status] || r.status,
               ])}
             />
-            {group.unresolved.map((r: any) => (
+            {group.unresolved.map((r) => (
               <p key={r.check + "/" + r.member}>
                 {r.check} · {t("Tanımsız üye", "Unknown member")} {r.member}
               </p>
@@ -1141,8 +744,8 @@ export function AnalysisDetail({
       )}
       {record.kind === "diff" && section !== "overview" && (
         <section className="card">
-          {!(payload?.[section] || []).length && <p>{t("Bu bölümde kayıt yok.", "No records in this section.")}</p>}
-          {(payload?.[section] || []).map((item: any) => (
+          {!changes.length && <p>{t("Bu bölümde kayıt yok.", "No records in this section.")}</p>}
+          {changes.map((item) => (
             <details key={item.vdom + item.policy_id} className="finding" open>
               <summary>
                 {item.vdom} / {item.policy_id} · {text(item.changed_fields)}
@@ -1172,315 +775,64 @@ export function AnalysisDetail({
   );
 }
 
-function ManagementView({
+function SectionNav({
+  sections,
+  active,
+  choose,
   t,
-  labels,
-  section,
-  management,
 }: {
+  sections: string[][];
+  active: string;
+  choose: (section: string) => void;
   t: Translate;
-  labels: Labels;
-  section: string;
-  management: any;
 }) {
-  if (!management) return <section className="card">{t("Yönetim verisi yok", "No management data")}</section>;
-  if (section === "inventory" || section === "management")
-    return (
-      <>
-        <section className="card">
-          <div className="detail-grid">
-            {[
-              [t("Kapsama", "Coverage"), pct(management.coverage)],
-              [t("Yönetişim", "Governance"), pct(management.compliance)],
-              [t("Bildirilen", "Declared"), management.declared],
-              [t("İşlenen", "Processed"), management.processed],
-              [t("Kayıtlı", "Registered"), management.registered],
-              ["VDOM", management.domains?.length],
-              [t("Atlanan", "Skipped"), management.skipped],
-              [t("SHA-256", "SHA-256"), management.backup?.sha256],
-              [t("Bütünlük", "Integrity"), management.backup?.checksum],
-              [t("Okunabilir", "Readable"), management.backup?.readable ? t("Evet", "Yes") : t("Hayır", "No")],
-              [t("Güvenilir", "Reliable"), management.backup?.reliable ? t("Evet", "Yes") : t("Hayır", "No")],
-              [t("Yenileme penceresi", "Renewal window"), management.renewal_days],
-            ].map(([label, value]) => (
-              <div key={String(label)}>
-                <small>{label}</small>
-                <strong>{text(value)}</strong>
-              </div>
-            ))}
-          </div>
-          {!!(management.backup?.errors || []).length && (
-            <p className="notice">{text(management.backup.errors)}</p>
-          )}
-          {!!(management.unused_metadata || []).length && (
-            <p>
-              {t("Eşleşmeyen kayıt hedefleri:", "Unmatched register targets:")}{" "}
-              {text(management.unused_metadata)}
-            </p>
-          )}
-          <Table
-            columns={[
-              "VDOM",
-              t("Politika", "Policies"),
-              t("Bildirilen", "Declared"),
-              t("Kapsama", "Coverage"),
-              t("Yönetişim", "Governance"),
-              t("Arayüz", "Interfaces"),
-              t("Rota", "Routes"),
-              t("Bölge", "Zones"),
-              t("Adres", "Addresses"),
-              t("Servis", "Services"),
-            ]}
-            rows={(management.domains || []).map((domain: any) => [
-              domain.name,
-              `${domain.processed} / ${domain.declared}`,
-              domain.declared,
-              pct(domain.coverage),
-              pct(domain.compliance),
-              domain.interfaces ?? "—",
-              domain.routes ?? "—",
-              domain.zones ?? "—",
-              domain.addresses ?? "—",
-              domain.services ?? "—",
-            ])}
-          />
-        </section>
-        <section className="card">
-          <h2>{t("Aksiyonlar", "Actions")}</h2>
-          <Table
-            columns={[t("Kayıt", "Reference"), "VDOM", t("Öğe", "Item"), t("Kontrol", "Check"), t("Sahip", "Owner"), t("Durum", "Status")]}
-            rows={(management.actions || []).map((item: any) => [
-              item.id,
-              item.vdom,
-              item.item,
-              labels[item.check] || item.check,
-              item.owner || "—",
-              labels[item.status] || item.status,
-            ])}
-          />
-        </section>
-      </>
-    );
-  if (section === "policies")
-    return (
-      <section className="card">
-        <Table
-          columns={[
-            "VDOM",
-            "ID",
-            t("Ad", "Name"),
-            t("Sahip", "Owner"),
-            t("Onay", "Approver"),
-            t("İnceleme", "Review"),
-            t("Kontroller", "Checks"),
-          ]}
-          rows={(management.policies || []).map((policy: any) => [
-            policy.vdom,
-            policy.id,
-            policy.name,
-            policy.owner,
-            policy.approved_by,
-            `${policy.reviewed_on || "—"} / ${policy.review_due || "—"}`,
-            text((policy.checks || []).map((code: string) => labels[code] || code)),
-          ])}
-        />
-      </section>
-    );
-  if (section === "certificates")
-    return (
-      <section className="card">
-        <Table
-          columns={[
-            "VDOM",
-            t("Sertifika", "Certificate"),
-            t("Bitiş", "Expiry"),
-            t("Gün", "Days"),
-            t("Durum", "Status"),
-          ]}
-          rows={(management.certificates || []).map((cert: any) => [
-            cert.vdom,
-            cert.name,
-            cert.expires,
-            cert.days,
-            labels[cert.status] || cert.status,
-          ])}
-        />
-      </section>
-    );
-  if (section === "compare") {
-    const baseline = management.baseline || {};
-    const peers = management.peers || [];
-    const difference = (row: any) => {
-      if (Array.isArray(row?.errors) && row.errors.length) return text(row.errors);
-      const drift = row?.drift || row?.differences;
-      if (drift && typeof drift === "object" && !Array.isArray(drift)) {
-        const entries = Object.entries(drift).filter(([, values]) => Array.isArray(values) && values.length);
-        if (entries.length)
-          return entries.map(([kind, values]) => `${kind}: ${(values as unknown[]).length}`).join(" · ");
-        return "—";
-      }
-      if (drift) return text(drift);
-      return "—";
-    };
-    const rows = [
-      baseline && Object.keys(baseline).length
-        ? [
-            t("Taban", "Baseline"),
-            baseline.file || "—",
-            baseline.status || (baseline.reliable === false ? "unreliable" : "—"),
-            baseline.sha256 || "—",
-            difference(baseline),
-          ]
-        : null,
-      ...peers.map((peer: any, index: number) => [
-        t("Eş", "Peer") + " " + (index + 1),
-        peer.file || "—",
-        peer.status || (peer.reliable === false ? "unreliable" : "—"),
-        peer.sha256 || "—",
-        difference(peer),
-      ]),
-    ].filter(Boolean);
-    return (
-      <section className="card">
-        <h2>{t("Taban ve HA karşılaştırması", "Baseline and HA comparison")}</h2>
-        {!rows.length && <p>{t("Karşılaştırma yok.", "No comparison data.")}</p>}
-        {!!rows.length && (
-          <table>
-            <thead>
-              <tr>
-                {[
-                  t("Kaynak", "Source"),
-                  t("Dosya", "File"),
-                  t("Durum", "Status"),
-                  "SHA-256",
-                  t("Fark", "Difference"),
-                ].map((heading) => (
-                  <th key={heading}>{heading}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row: any) => (
-                <tr key={row[0]}>
-                  <td>{row[0]}</td>
-                  <td>{row[1]}</td>
-                  <td>{text(row[2])}</td>
-                  <td>{row[3]}</td>
-                  <td>{row[4]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-    );
-  }
-  if (section === "history") {
-    const history = management.history || {};
-    const months = history.months || history.trend || [];
-    return (
-      <section className="card">
-        <h2>{t("Yönetim geçmişi", "Management history")}</h2>
-        <div className="detail-grid">
-          {[
-            [t("Durum", "Status"), history.status],
-            [t("Önceki kayıt", "Previous observation"), history.previous],
-            [t("Açılan", "Opened"), (history.opened || []).length],
-            [t("Kapanan", "Closed"), (history.closed || []).length],
-            [t("Ortalama çözüm süresi (gün)", "Mean resolution days"), history.mean_resolution_days],
-          ].map(([label, value]) => (
-            <div key={String(label)}>
-              <small>{label}</small>
-              <strong>{text(value)}</strong>
-            </div>
-          ))}
-        </div>
-        {!!months.length && (
-          <table>
-            <thead>
-              <tr>
-                {[
-                  t("Ay", "Month"),
-                  t("Yönetişim", "Governance"),
-                  "CIS",
-                  t("Bulgu", "Findings"),
-                  t("Açılan", "Opened"),
-                  t("Kapanan", "Closed"),
-                  t("Bekleyen", "Pending"),
-                  t("Değişiklik", "Changes"),
-                ].map((heading) => (
-                  <th key={heading}>{heading}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {months.map((item: any) => (
-                <tr key={item.month || item.observed}>
-                  <td>{item.month || item.observed}</td>
-                  <td>{text(item.governance ?? item.compliance)}</td>
-                  <td>{text(item.cis)}</td>
-                  <td>{text(item.findings)}</td>
-                  <td>{text(item.opened)}</td>
-                  <td>{text(item.closed)}</td>
-                  <td>{text(item.pending)}</td>
-                  <td>{text(item.changes)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {!!(history.opened || []).length && (
-          <>
-            <h3>{t("Açılan", "Opened")}</h3>
-            <div className="chip-row">
-              {(history.opened || []).map((item: any) => (
-                <span key={String(item)} className="chip">
-                  {String(item)}
-                </span>
-              ))}
-            </div>
-          </>
-        )}
-        {!!(history.closed || []).length && (
-          <>
-            <h3>{t("Kapanan", "Closed")}</h3>
-            <div className="chip-row">
-              {(history.closed || []).map((item: any) => (
-                <span key={String(item)} className="chip">
-                  {String(item)}
-                </span>
-              ))}
-            </div>
-          </>
-        )}
-        {history.status === "disabled" && (
-          <p>{t("Bu kayıt için yönetim geçmişi henüz yazılmadı.", "Management history has not been recorded for this report yet.")}</p>
-        )}
-      </section>
-    );
+  const categories: [string, string[]][] = [
+    [t("Genel", "General"), ["overview", "scope", "delta"]],
+    [t("İnceleme", "Review"), ["findings", "rules", "nextgen", "ruleset"]],
+    [t("Ağ", "Network"), ["zones", "interfaces", "ipv6", "vdoms", "sdwan", "nat", "network"]],
+    [t("Erişim", "Access"), ["matrix", "paths", "targets", "whatif"]],
+    [t("Kimlik", "Identity"), ["users", "vpn"]],
+    [t("Denetim", "Audit"), ["vulnerabilities", "cis", "coverage", "hardening", "secrets"]],
+  ];
+  const groups = new Map<string, string[][]>();
+  for (const item of sections) {
+    const title = categories.find(([, keys]) => keys.includes(item[0]))?.[0] ?? t("Yönetim", "Management");
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title)!.push(item);
   }
   return (
-    <section className="card">
-      <Table
-        columns={[t("Hedef", "Target"), t("Durum", "Status"), t("Onay", "Approver"), t("Bitiş", "Expiry"), t("Gerekçe", "Reason")]}
-        rows={(management.exceptions || []).map((item: any) => [
-          item.target,
-          item.status,
-          item.approved_by,
-          item.expires,
-          item.reason || "—",
-        ])}
-      />
-      <h3>{t("Kayıt kimlikleri", "Record IDs")}</h3>
-      <Table
-        columns={["ID", t("Kontrol", "Check"), t("Sahip", "Owner"), t("Durum", "Status")]}
-        rows={(management.actions || []).map((item: any) => [
-          item.id,
-          labels[item.check] || item.check,
-          item.owner,
-          item.status,
-        ])}
-      />
-    </section>
+    <nav className="section-nav" aria-label={t("Analiz bölümleri", "Analysis sections")}>
+      <select
+        aria-label={t("Bölüm seç", "Select section")}
+        value={active}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {[...groups].map(([title, items]) => (
+          <optgroup label={title} key={title}>
+            {items.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {[...groups].map(([title, items]) => (
+        <div key={title} className="section-group">
+          <small>{title}</small>
+          {items.map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              className={active === key ? "" : "plain"}
+              aria-current={active === key ? "page" : undefined}
+              onClick={() => choose(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ))}
+    </nav>
   );
 }

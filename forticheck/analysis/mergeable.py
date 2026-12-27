@@ -23,7 +23,7 @@ class MergeableRuleDetector:
         return findings
 
     def _service_merge(self, policies: list[PolicyRule]) -> list[Finding]:
-        buckets: dict[tuple, list[PolicyRule]] = defaultdict(list)
+        buckets: dict[tuple[object, ...], list[PolicyRule]] = defaultdict(list)
         for policy in policies:
             buckets[
                 (
@@ -61,7 +61,7 @@ class MergeableRuleDetector:
         return findings
 
     def _address_merge(self, policies: list[PolicyRule]) -> list[Finding]:
-        buckets: dict[tuple, list[PolicyRule]] = defaultdict(list)
+        buckets: dict[tuple[object, ...], list[PolicyRule]] = defaultdict(list)
         for policy in policies:
             buckets[
                 (

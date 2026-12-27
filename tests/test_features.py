@@ -1,5 +1,6 @@
 """Coverage for the analysis and portal features added after the first portal release."""
 
+from datetime import date
 from pathlib import Path
 
 from forticheck.analysis.cis import CisAnalyzer
@@ -8,13 +9,12 @@ from forticheck.analysis.rule_audit import audit_rules
 from forticheck.analysis.scan_delta import compare_scans
 from forticheck.analysis.zone_activity import classify_zones
 from forticheck.diff import diff_devices, policy_device
+from forticheck.management.controls import Register
 from forticheck.management.inventory import inspect_backup
+from forticheck.management.report import Options
 from forticheck.normalizer.builder import CanonicalModelBuilder
 from forticheck.parsers.fortigate import FortiGateParser
 from forticheck.runner import analyze_backup, assess_backup
-from forticheck.management.controls import Register
-from forticheck.management.report import Options
-from datetime import date
 
 SAMPLE = Path(__file__).parent / "samples/sample_fortigate.conf"
 OVERLAP = b"""

@@ -56,9 +56,7 @@ class TransitiveAccessEngine:
             severity = Severity.INFO
             if trust_delta >= 50:
                 severity = Severity.HIGH
-            elif trust_delta >= 30:
-                severity = Severity.MEDIUM
-            elif depth >= 4:
+            elif trust_delta >= 30 or depth >= 4:
                 severity = Severity.MEDIUM
 
             findings.append(Finding(

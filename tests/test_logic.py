@@ -1,6 +1,5 @@
 """Tests for policy logic engine (shadow/redundancy)."""
 
-import pytest
 
 from forticheck.analysis.logic import PolicyLogicEngine, PolicyRelation
 from forticheck.models.canonical import PolicyAction, PolicyRule

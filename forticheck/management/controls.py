@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import yaml
 from cryptography import x509
@@ -48,8 +49,8 @@ class Register(Metadata):
     policies: list[Policy] = Field(default_factory=list)
     exceptions: list[ExceptionRecord] = Field(default_factory=list)
     name_pattern: str = r"\S.*"
-    renewal_days: int = Field(30, ge=0, le=3650)
-    expiry_warning_days: int = Field(30, ge=0, le=3650)
+    renewal_days: int = Field(default=30, ge=0, le=3650)
+    expiry_warning_days: int = Field(default=30, ge=0, le=3650)
 
 
 def load_register(path: Path | None) -> Register:
@@ -77,7 +78,7 @@ def validate_register(data: Register) -> Register:
     return data
 
 
-def certificate_dates(domain: str, name: str, data: bytes, today: date, window: int) -> list[dict]:
+def certificate_dates(domain: str, name: str, data: bytes, today: date, window: int) -> list[dict[str, Any]]:
     public = {"vdom": domain, "name": name}
     if not data:
         return [dict(public, status="missing", expires=None, days=None)]
@@ -106,7 +107,7 @@ def certificate_dates(domain: str, name: str, data: bytes, today: date, window: 
     return rows
 
 
-def reference(current: Inventory, source: Path, reliable: bool) -> dict:
+def reference(current: Inventory, source: Path, reliable: bool) -> dict[str, Any]:
     other = inspect_backup(source.read_bytes())
     base = {"file": source.name, "sha256": other.sha256}
     if other.errors or not reliable or not current.snapshot or not other.snapshot:
@@ -127,7 +128,7 @@ def assess(
     expected: str | None,
     baseline: Path | None,
     peers: list[Path],
-) -> dict:
+) -> dict[str, Any]:
     checksum = (
         "unchecked" if not expected else "match" if inv.sha256 == expected.lower() else "mismatch"
     )
@@ -135,7 +136,7 @@ def assess(
     entries = {(p.vdom, str(p.id)): p for p in register.policies}
     checks = []
     actions = []
-    compliant = Counter()
+    compliant: Counter[str] = Counter()
     names = Counter((p["vdom"], p["name"].strip().casefold()) for p in inv.policies.values())
     pattern = re.compile(register.name_pattern)
     for policy in inv.policies.values():
@@ -256,7 +257,7 @@ def assess(
                 "services": counts["firewall service custom"],
             }
         )
-    declared = sum(row["declared"] for row in domains)
+    declared = sum(counts["declared"] for counts in inv.counts.values())
     certs.sort(key=lambda cert: cert["expires"] or "")
     return {
         "device": inv.hostname or "Unknown device",

@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 
-def health_coverage(domains: dict[str, dict]) -> list[dict[str, Any]]:
+def health_coverage(domains: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     results = []
     for domain, config in sorted(domains.items()):
         members = config.get("members", {})

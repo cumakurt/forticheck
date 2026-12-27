@@ -6,11 +6,11 @@ import logging
 from typing import Any
 
 from forticheck.models.canonical import (
-    HAMode,
     VDOM,
     Device,
     DeviceVendor,
     FirewallUser,
+    HAMode,
     Interface,
     InterfaceStatus,
     InterfaceType,
@@ -150,12 +150,12 @@ class CanonicalModelBuilder:
             # Connected networks
             connected: list[str] = []
             if ip_cidr and "/" in ip_cidr:
-                from netaddr import IPNetwork
+                from netaddr import AddrFormatError, IPNetwork
                 try:
                     net = IPNetwork(ip_cidr)
                     connected.append(str(net.cidr))
-                except Exception:
-                    pass
+                except (AddrFormatError, ValueError):
+                    logger.debug("Invalid network on interface %s", ip_cidr)
 
             # VLAN
             vlan_id = None

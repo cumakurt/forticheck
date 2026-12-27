@@ -1,6 +1,7 @@
 """Compare configured rule fields within a VDOM, without simulating network traffic."""
 
 from collections import Counter
+from typing import Any
 
 SELECTORS = ("srcintf", "dstintf", "srcaddr", "dstaddr", "service")
 QUALIFIERS = (
@@ -46,7 +47,7 @@ def _join(values: list[str] | None) -> str:
     return " ".join(values or [])
 
 
-def _address_contents(domain: str, names: list[str], objects: dict | None) -> tuple[str, ...]:
+def _address_contents(domain: str, names: list[str], objects: dict[str, Any] | None) -> tuple[str, ...]:
     if not objects:
         return tuple(names)
     catalog = objects.get(domain) or {}
@@ -79,7 +80,7 @@ def _address_contents(domain: str, names: list[str], objects: dict | None) -> tu
     return tuple(sorted(set(resolved)))
 
 
-def _service_contents(domain: str, names: list[str], objects: dict | None) -> tuple[str, ...]:
+def _service_contents(domain: str, names: list[str], objects: dict[str, Any] | None) -> tuple[str, ...]:
     if not objects:
         return tuple(names)
     catalog = objects.get(domain) or {}
@@ -114,19 +115,19 @@ def _service_contents(domain: str, names: list[str], objects: dict | None) -> tu
 
 
 def audit_rules(
-    policies: dict[str, dict],
+    policies: dict[str, dict[str, Any]],
     inputs: dict[str, dict[str, list[str]]],
-    objects: dict | None = None,
-) -> dict:
+    objects: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Index exact and one-field variants. Report one earlier example per relation."""
     rows = []
     totals: Counter[str] = Counter()
     positions: Counter[str] = Counter()
-    decisions: dict[tuple, tuple[str, str]] = {}
-    settings: dict[tuple, tuple[str, tuple]] = {}
-    duplicates: dict[tuple, str] = {}
-    variants: dict[tuple, tuple[str, tuple]] = {}
-    content_matches: dict[tuple, str] = {}
+    decisions: dict[tuple[object, ...], tuple[str, str]] = {}
+    settings: dict[tuple[object, ...], tuple[str, tuple[object, ...]]] = {}
+    duplicates: dict[tuple[object, ...], str] = {}
+    variants: dict[tuple[object, ...], tuple[str, tuple[object, ...]]] = {}
+    content_matches: dict[tuple[object, ...], str] = {}
     for key, policy in policies.items():
         raw = inputs[key]
         domain, pid = policy["vdom"], policy["id"]
@@ -141,7 +142,7 @@ def audit_rules(
             and any(v.casefold() == ("any" if k.endswith("intf") else "all") for v in values)
         ]
         checks: list[str] = []
-        related: list[dict] = []
+        related: list[dict[str, Any]] = []
         row = {
             "vdom": domain,
             "id": pid,

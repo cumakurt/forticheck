@@ -1,22 +1,26 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { CardHeading } from "./marks";
 import { Dashboard, Translate, downloadUrl } from "./shared";
 
 export function ReportsPage({
+  device,
+  initialLang,
   data,
   t,
   errors,
   onError,
   readonly,
 }: {
+  device: string;
+  initialLang: string;
   data: Dashboard;
   t: Translate;
   errors: Record<string, string>;
   onError: (message: string) => void;
   readonly: boolean;
 }) {
-  const [device, setDevice] = useState("");
-  const [lang, setLang] = useState("tr");
+  const scope = device ? data.devices[0]?.name : t("Tüm cihazlar", "All devices");
+  const [lang, setLang] = useState(initialLang);
   const [audience, setAudience] = useState("executive");
   const [masked, setMasked] = useState(true);
   const [busy, setBusy] = useState("");
@@ -32,7 +36,7 @@ export function ReportsPage({
       if (device) params.set("device", device);
       await downloadUrl(
         `reports/${format}?${params.toString()}`,
-        `FortiCheck-${data.date}.${format}`,
+        `FortiCheck-${device || "fleet"}-${data.date}.${format}`,
       );
     } catch (error) {
       onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed"));
@@ -52,17 +56,11 @@ export function ReportsPage({
           )}
         </p>
         <div className="form-block">
-          <label>
-            {t("Cihaz", "Device")}
-            <select value={device} onChange={(event) => setDevice(event.target.value)}>
-              <option value="">{t("Tüm cihazlar", "All devices")}</option>
-              {data.picker.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="scope-summary">
+            <small>{t("Rapor kapsamı", "Report scope")}</small>
+            <strong>{scope}</strong>
+            <small>{t("Üst menüden değiştirebilirsiniz.", "Change in the top bar.")}</small>
+          </div>
           <label>
             {t("Dil", "Language")}
             <select value={lang} onChange={(event) => setLang(event.target.value)}>
@@ -101,7 +99,7 @@ export function ReportsPage({
         </div>
       </section>
       <section className="card">
-        <CardHeading mark="analyses">{t("Arşivlenmiş raporlar", "Archived reports")}</CardHeading>
+        <CardHeading mark="analyses">{t("Son cihaz ölçümleri", "Latest device measurements")}</CardHeading>
         <p>
           {t(
             "Tek tek analizlerin dosyaları Analizler sayfasında indirilebilir.",
@@ -112,11 +110,14 @@ export function ReportsPage({
           <table>
             <thead>
               <tr>
-                {[t("Cihaz", "Device"), t("Politika", "Policies"), t("Yönetişim", "Governance"), t("Son kayıt", "Last import")].map(
-                  (heading) => (
-                    <th key={heading}>{heading}</th>
-                  ),
-                )}
+                {[
+                  t("Cihaz", "Device"),
+                  t("Politika", "Policies"),
+                  t("Yönetişim", "Governance"),
+                  t("Son kayıt (UTC)", "Last import (UTC)"),
+                ].map((heading) => (
+                  <th key={heading}>{heading}</th>
+                ))}
               </tr>
             </thead>
             <tbody>

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from forticheck.analysis.targets import wan_interfaces
 from forticheck.models.canonical import Device, PolicyAction
 from forticheck.models.findings import Finding, FindingCategory, Severity
@@ -46,10 +48,10 @@ def _classify(src: str, dst: str, wan: set[str], mgmt: set[str], dmz: set[str]) 
     return "info", False, ""
 
 
-def analyze_zone_isolation(device: Device) -> tuple[dict, list[Finding]]:
+def analyze_zone_isolation(device: Device) -> tuple[dict[str, Any], list[Finding]]:
     wan, mgmt, dmz = _zone_sets(device)
-    matrix: dict[str, dict[str, dict]] = {}
-    violations: list[dict] = []
+    matrix: dict[str, dict[str, dict[str, Any]]] = {}
+    violations: list[dict[str, Any]] = []
     findings: list[Finding] = []
     for policy in device.all_policies:
         if not policy.enabled or policy.action != PolicyAction.ACCEPT:

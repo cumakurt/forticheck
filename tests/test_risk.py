@@ -2,10 +2,8 @@
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from forticheck.graph.builder import SecurityGraph
-from forticheck.models.canonical import Device, DeviceVendor, VDOM
+from forticheck.models.canonical import VDOM, Device, DeviceVendor
 from forticheck.models.findings import Finding, FindingCategory, Severity
 from forticheck.risk.scorer import RiskScorer
 

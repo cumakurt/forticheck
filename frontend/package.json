@@ -2,7 +2,7 @@
   "name": "forticheck-portal",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/main.tsx --bundle --minify --legal-comments=linked --outfile=../forticheck/portal/static/app.js && cp src/style.css ../forticheck/portal/static/app.css && node licenses.mjs"
+    "build": "tsc --noEmit && node build.mjs && node licenses.mjs"
   },
   "dependencies": {
     "echarts": "^6.0.0",

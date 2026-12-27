@@ -77,6 +77,13 @@
       <button class="btn primary" onclick="window.print()">{{ icon('print') }}Print report</button>
     </div>
   </header>
+  <div class="print-toc"><h2>Contents</h2>
+    <a href="#executive-summary">Overview</a>
+    {% if m %}<a href="#management">Management</a>{% endif %}
+    {% if attack_paths %}<a href="#attack-paths">Attack paths</a>{% endif %}
+    <a href="#cis">CIS</a><a href="#hardening">Control plane</a>
+    <a href="#coverage">Coverage</a><a href="#findings">Findings</a>
+  </div>
   {% if minimum_severity %}
   <p class="scope">Exported {{ total_findings }} of {{ unfiltered_total }} findings ({{ minimum_severity }} or higher).
     The risk rating and device scores cover the full assessment. Finding counts and distributions cover the export.</p>

@@ -5,8 +5,9 @@ from __future__ import annotations
 import base64
 import json
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -28,7 +29,9 @@ TEMPLATE_DIR = Path(__file__).parent / "templates"
 class ReportEngine:
     """Generate professional security analysis reports."""
 
-    def __init__(self, minimum: Severity | None = None, management: dict | None = None) -> None:
+    def __init__(
+        self, minimum: Severity | None = None, management: dict[str, Any] | None = None
+    ) -> None:
         self.management = management
         self.minimum = minimum
         self.env = Environment(
@@ -39,6 +42,9 @@ class ReportEngine:
         self.env.globals["logo"] = "data:image/svg+xml;base64," + base64.b64encode(logo).decode(
             "ascii"
         )
+        self.env.filters["evidence_text"] = lambda value: json.dumps(
+            value, ensure_ascii=False, indent=2
+        )
         self.env.filters["category_label"] = self._category_label
         self.env.filters["round_score"] = lambda x: round(x, 1)
         self.env.filters["technique_name"] = technique_name
@@ -46,7 +52,7 @@ class ReportEngine:
         self.env.filters["tactic_name"] = tactic_name
         self.env.filters["tactic_url"] = tactic_url
 
-    def _management_export(self) -> dict | None:
+    def _management_export(self) -> dict[str, Any] | None:
         """Filtered reports share aggregate metrics, never hidden security IDs."""
         if not self.management or not self.minimum:
             return self.management
@@ -87,19 +93,25 @@ class ReportEngine:
         data["finding_summary"] = {
             "minimum_severity": self.minimum,
             "unfiltered_counts": summary.full_counts,
+            "total": len(result.findings),
+            "visible": len(summary.visible),
+            "cis_failed": len(summary.cis_findings) + summary.hidden_cis,
+            "risk_level": self._build_executive_summary(
+                result, summary.full_counts, len(result.attack_paths)
+            )["risk_level"],
             "severity_counts": summary.severity_counts,
             "categories": summary.categories,
         }
         if self.management:
             if self.management["standalone"]:
-                data = {}
+                data = {"analysis_scope": data["analysis_scope"]}
             data["management"] = self._management_export()
-        data["@timestamp"] = datetime.now().isoformat()
+        data["@timestamp"] = datetime.now(UTC).isoformat()
         with out.open("w", encoding="utf-8") as stream:
             json.dump(data, stream, indent=2, ensure_ascii=False)
         return str(out.absolute())
 
-    def _build_context(self, result: AnalysisResult) -> dict:
+    def _build_context(self, result: AnalysisResult) -> dict[str, Any]:
         """Build the template context dict."""
         summary = FindingSummary(result.findings, self.minimum)
         zone_matrix = result.zone_exposure_matrix
@@ -136,7 +148,7 @@ class ReportEngine:
             "zone_names": sorted(zone_names),
             "compact_matrix": len(zone_names) > MAX_MATRIX_ZONES,
             "zone_matrix": zone_matrix,
-            "now": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "now": datetime.now(UTC).isoformat(timespec="seconds"),
             # User & VPN Data
             "total_users": result.total_users,
             "total_vpn_tunnels": result.total_vpn_tunnels,
@@ -170,14 +182,14 @@ class ReportEngine:
             "vip_mappings": result.vip_mappings,
             "traffic_flows": result.traffic_flows,
             "zone_isolation": result.zone_isolation,
-            "policy_complexity": result.policy_complexity[:20],
+            "policy_complexity": result.policy_complexity,
             "remediation_script": result.remediation_script,
             "analysis_scope": result.analysis_scope,
         }
 
-    def _build_next_gen_insights(self, counts: dict[str, int]) -> list[dict]:
+    def _build_next_gen_insights(self, counts: dict[str, int]) -> list[dict[str, Any]]:
         """Build next-gen insight categories from findings."""
-        insights: list[dict] = []
+        insights: list[dict[str, Any]] = []
         cat_map = {
             "architectural_mismatch": (
                 ["intent_behavior_gap", "trust_boundary_mismatch"],
@@ -218,7 +230,7 @@ class ReportEngine:
         result: AnalysisResult,
         severity_counts: dict[str, int],
         attack_path_count: int,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Build executive summary with key highlights and risk assessment."""
         critical = severity_counts.get("critical", 0)
         high = severity_counts.get("high", 0)

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import os
+import sqlite3
+import zipfile
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -29,10 +34,27 @@ def load_key(db: Path) -> bytes:
     return key
 
 
-def store_backup(db_path: Path, actor: str, device: str, report: int, raw: bytes) -> int:
-    token = Fernet(load_key(db_path)).encrypt(raw)
+def store_backup(
+    db_path: Path,
+    actor: str,
+    device: str,
+    report: int,
+    raw: bytes,
+    *,
+    connection: sqlite3.Connection | None = None,
+    evidence: tuple[tuple[str, bytes], ...] = (),
+) -> int:
+    content = raw
+    if evidence:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("config", raw)
+            for index, (group, value) in enumerate(evidence):
+                archive.writestr(f"{group}/{index}", value)
+        content = buffer.getvalue()
+    token = Fernet(load_key(db_path)).encrypt(content)
     expires = (datetime.now(UTC) + timedelta(days=RETENTION_DAYS)).date().isoformat()
-    with connect(db_path, write=True) as db:
+    with nullcontext(connection) if connection is not None else connect(db_path, write=True) as db:
         db.execute(
             "DELETE FROM backups WHERE report=? OR expires<?",
             (report, datetime.now(UTC).date().isoformat()),
@@ -42,11 +64,15 @@ def store_backup(db_path: Path, actor: str, device: str, report: int, raw: bytes
                VALUES(?,?,?,?,?,?)""",
             (device, report, now(), expires, digest(raw), token),
         ).lastrowid
+        if key is None:
+            raise sqlite3.DatabaseError("Missing backup ID")
         audit(db, actor, "backup.stored", report)
     return int(key)
 
 
-def load_backup(db_path: Path, report: int) -> bytes | None:
+def load_backup(
+    db_path: Path, report: int, evidence: dict[str, list[bytes]] | None = None
+) -> bytes | None:
     with connect(db_path) as db:
         row = db.execute(
             "SELECT content,expires FROM backups WHERE report=? ORDER BY id DESC LIMIT 1",
@@ -57,12 +83,20 @@ def load_backup(db_path: Path, report: int) -> bytes | None:
     if row["expires"] < datetime.now(UTC).date().isoformat():
         return None
     try:
-        return Fernet(load_key(db_path)).decrypt(row["content"])
+        data = Fernet(load_key(db_path)).decrypt(row["content"])
+        if not data.startswith(b"PK"):
+            return data
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if evidence is not None:
+                for item in archive.namelist():
+                    if "/" in item:
+                        evidence.setdefault(item.split("/")[0], []).append(archive.read(item))
+            return archive.read("config")
     except InvalidToken:
         return None
 
 
-def backup_status(db_path: Path, report: int) -> dict | None:
+def backup_status(db_path: Path, report: int) -> dict[str, Any] | None:
     with connect(db_path) as db:
         row = db.execute(
             "SELECT id,created,expires,digest FROM backups WHERE report=? ORDER BY id DESC LIMIT 1",

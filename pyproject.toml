@@ -32,7 +32,6 @@ dependencies = [
     "rich>=13.7",
     "pyyaml>=6.0",
     "cryptography>=42",
-    "reportlab>=4",
     "fastapi>=0.115",
     "uvicorn>=0.34",
     "python-multipart>=0.0.20",
@@ -55,6 +54,11 @@ dev = [
     "httpx2>=2.0",
     "ruff>=0.1",
     "mypy>=1.7",
+    "types-PyYAML",
+    "types-openpyxl",
+    "types-networkx",
+    "types-netaddr",
+    "types-lxml",
 ]
 
 [project.scripts]

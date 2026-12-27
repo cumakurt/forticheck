@@ -2,7 +2,7 @@
 
 from forticheck.analysis.engines import EastWestAnalyzer
 from forticheck.graph.builder import SecurityGraph
-from forticheck.models.canonical import Device, PolicyAction, PolicyRule, VDOM, Zone
+from forticheck.models.canonical import VDOM, Device, PolicyAction, PolicyRule, Zone
 from forticheck.normalizer.resolver import ObjectResolver
 
 

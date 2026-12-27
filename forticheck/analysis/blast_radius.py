@@ -48,11 +48,11 @@ class BlastRadiusEngine:
                 if node in closure.get(src, set()) and src != node:
                     for edge in graph.get_outgoing_policies(src):
                         if edge.get("target") == node:
-                            svcs = set(
+                            svcs = {
                                 s.upper() for s in edge.get("services", [])
-                            ) | set(
+                            } | {
                                 s.upper() for s in edge.get("resolved_services", [])
-                            )
+                            }
                             total_services.update(svcs)
                             if svcs & SENSITIVE_SERVICES:
                                 sensitive_count += len(svcs & SENSITIVE_SERVICES)

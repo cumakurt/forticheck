@@ -7,10 +7,10 @@ from datetime import date
 from pathlib import Path
 
 from forticheck.analysis.user_vpn import UserVpnAnalyzer
-from forticheck.models.canonical import VDOM, Device, VPNTunnel
-from forticheck.models.findings import AnalysisResult, Finding, FindingCategory, Severity
 from forticheck.management.controls import Register
 from forticheck.management.report import Options
+from forticheck.models.canonical import VDOM, Device, VPNTunnel
+from forticheck.models.findings import AnalysisResult, Finding, FindingCategory, Severity
 from forticheck.reporting.engine import ReportEngine
 from forticheck.runner import assess_backup, write_reports
 

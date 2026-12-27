@@ -24,7 +24,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { AnalysisDetail, AnalysesPage } from "./analysis";
+
 import { AuditPage } from "./audit";
 import { ReportsPage } from "./reports";
 import { SchedulesPage } from "./schedules";
@@ -39,10 +39,14 @@ import {
   go,
   pct,
   stamp,
+  type Archive,
 } from "./shared";
 import { CardHeading, Mark, type MarkName } from "./marks";
 import { TasksPage } from "./tasks";
 import "./style.css";
+
+const AnalysisDetail = React.lazy(() => import("./analysis").then((m) => ({ default: m.AnalysisDetail })));
+const AnalysesPage = React.lazy(() => import("./archive").then((m) => ({ default: m.AnalysesPage })));
 
 type Route = { page: string; id: string; sub: string; params: Record<string, string> };
 
@@ -123,7 +127,9 @@ function App() {
   async function refresh(id = device) {
     const request = ++refreshId.current;
     try {
-      const d = await api("dashboard" + (id ? "?device=" + id : ""));
+      const d: Dashboard = await api(
+        "dashboard?compact=true&view=" + readRoute().page + (id ? "&device=" + id : ""),
+      );
       if (request !== refreshId.current) return;
       setData(d);
       select(id);
@@ -145,6 +151,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (route.page === "devices" && device) refresh("");
+    if (data && ["accounts", "schedules"].includes(route.page)) refresh();
   }, [route.page]);
   useEffect(() => {
     if (!data) return;
@@ -162,15 +169,29 @@ function App() {
     msg("");
     window.scrollTo(0, 0);
   }
-  async function openLatest(
-    deviceId: string,
-    section: string,
-    params: Record<string, string> = {},
-  ) {
+  async function openLatest(deviceId: string, section: string, params: Record<string, string> = {}) {
     try {
+      if (!deviceId && data && data.devices.length > 1) {
+        go("devices?metric=" + section);
+        return;
+      }
+      const latestMeasurement = data?.devices.find((d) => !deviceId || String(d.id) === deviceId)?.latest;
+      const source =
+        section === "management" ? latestMeasurement?.report_id : latestMeasurement?.security_report_id;
+      if (source === -1) {
+        msg(t("Ölçümün kaynak analizi silindi.", "The source analysis for this measurement was deleted."));
+        return;
+      }
+      if (source) {
+        const search = new URLSearchParams(params).toString();
+        const target =
+          section === "management" && source !== latestMeasurement?.security_report_id ? "overview" : section;
+        go("analyses/" + source + "/" + target + (search ? "?" + search : ""));
+        return;
+      }
       const query = new URLSearchParams({ kind: "analyze", page: "1", q: "" });
       if (deviceId) query.set("device", deviceId);
-      const result = await api("analyses?" + query.toString());
+      const result = await api<Archive>("analyses?" + query.toString());
       const latest = result.rows?.[0];
       if (!latest) {
         msg(t("Bu cihaz için henüz analiz kaydı yok.", "No analysis record exists for this device yet."));
@@ -309,7 +330,14 @@ function App() {
     firmware_vulnerability: t("Yazılım zafiyeti", "Firmware vulnerability"),
   };
   const errors: Record<string, string> = {
-    login: t("Oturum açın. Kullanıcı adınızı ve parolanızı kontrol edin.", "Check your credentials and sign in."),
+    missing_evidence: t(
+      "Ek kanıtlar eksik. İlk yüklemedeki dosyalarla yeni analiz başlatın.",
+      "Missing evidence. Start a new analysis with the original files.",
+    ),
+    login: t(
+      "Oturum açın. Kullanıcı adınızı ve parolanızı kontrol edin.",
+      "Check your credentials and sign in.",
+    ),
     wait: t("Beş dakika sonra tekrar deneyin.", "Try again in five minutes."),
     incomplete: t(
       "Yedek veya YAML okunamadı. Politika tablosunu ve alanları kontrol edin.",
@@ -319,17 +347,17 @@ function App() {
     conflict: t("Görev değişmiş. Sayfayı yenileyin.", "Task has changed. Refresh the page."),
     size: t("Dosya çok büyük.", "File too large."),
     password_required: t("Yeni hesap için parola girin.", "A new account needs a password."),
-    checksum: t("SHA-256 özeti eşleşmedi veya geçersiz.", "The SHA-256 checksum is invalid or does not match."),
+    checksum: t(
+      "SHA-256 özeti eşleşmedi veya geçersiz.",
+      "The SHA-256 checksum is invalid or does not match.",
+    ),
     invalid: t("Gönderilen alanlar geçersiz.", "The submitted fields are invalid."),
     confirm: t("Onay metni eşleşmiyor.", "Confirmation text does not match."),
     role: t("Bu işlem için yetkiniz yok.", "You do not have permission for this action."),
     missing: t("Kayıt bulunamadı.", "The record was not found."),
     missing_device: t("Cihaz bulunamadı.", "The device was not found."),
     password_current: t("Mevcut parola doğru değil.", "The current password is incorrect."),
-    pdf: t(
-      "PDF için Chromium veya Google Chrome gerekli.",
-      "PDF export needs Chromium or Google Chrome.",
-    ),
+    pdf: t("PDF için Chromium veya Google Chrome gerekli.", "PDF export needs Chromium or Google Chrome."),
   };
   const admin = data?.user.role === "admin",
     readonly = data?.user.role === "viewer";
@@ -349,7 +377,7 @@ function App() {
   );
   const brand = (
     <div className="brand">
-      <img src={data?.theme.logo ? "data:image/png;base64," + data.theme.logo : "/logo.svg"} />
+      <img alt="" src={data?.theme.logo ? "data:image/png;base64," + data.theme.logo : "/logo.svg"} />
       {data?.theme.title || "FortiCheck"}
     </div>
   );
@@ -368,7 +396,7 @@ function App() {
         navigate("overview");
       }
       if (action === "upload") {
-        const r = await api("import", "POST", fd);
+        const r = await api<{ id: number }>("import", "POST", fd);
         scope = "";
         if (r.id) navigate("analyses", String(r.id));
         else navigate("overview");
@@ -385,8 +413,7 @@ function App() {
           password: v.password || null,
           enabled: !!v.enabled,
         });
-      if (action === "password")
-        await api("password", "POST", { current: v.current, new: v.next });
+      if (action === "password") await api("password", "POST", { current: v.current, new: v.next });
       if (action === "totp") {
         if (data?.user.totp) {
           await api("account/totp/disable", "POST", {
@@ -487,7 +514,10 @@ function App() {
   const dateTag = (d: string) => {
     const days = (Date.parse(d) - Date.parse(data.date)) / 86400000;
     return d ? (
-      <span className={"tag " + (days < 0 ? "red" : days <= 30 ? "orange" : "green")} title={days <= 30 ? risk : ""}>
+      <span
+        className={"tag " + (days < 0 ? "red" : days <= 30 ? "orange" : "green")}
+        title={days <= 30 ? risk : ""}
+      >
         {d}
       </span>
     ) : (
@@ -512,6 +542,8 @@ function App() {
               <th>{labels.governance}</th>
               <th>{t("Risk", "Risk")}</th>
               <th>{t("Bulgu", "Findings")}</th>
+              <th>CIS</th>
+              <th>CVE</th>
               {page === "devices" && assets.map((a) => <th key={a}>{a}</th>)}
               <th>{t("Son kayıt", "Last import")} UTC</th>
             </tr>
@@ -523,6 +555,10 @@ function App() {
                   <button
                     className="link"
                     onClick={() => {
+                      if (route.params.metric) {
+                        void openLatest(String(d.id), route.params.metric);
+                        return;
+                      }
                       refresh(String(d.id));
                       navigate("analyses");
                     }}
@@ -553,6 +589,8 @@ function App() {
                   )}
                 </td>
                 <td>{d.latest.findings ?? "—"}</td>
+                <td>{pct(d.latest.cis)}</td>
+                <td>{d.latest.vulnerabilities ?? "—"}</td>
                 {page === "devices" && (
                   <>
                     <td>{d.asset || "—"}</td>
@@ -560,7 +598,23 @@ function App() {
                     <td>{dateTag(d.support_until)}</td>
                   </>
                 )}
-                <td>{stamp(d.latest.observed)}</td>
+                <td>
+                  {stamp(d.latest.observed)}
+                  {d.latest.security_observed && d.latest.security_observed !== d.latest.observed && (
+                    <small className="source-note">
+                      {t("Analiz", "Analysis")} · {stamp(d.latest.security_observed)} UTC
+                    </small>
+                  )}
+                  {d.latest.security_vdom && (
+                    <small className="source-note">
+                      VDOM · {d.latest.security_vdom}
+                      {d.latest.only_target && t(" · Yalnızca hedef", " · Only target")}
+                    </small>
+                  )}
+                  {(!!d.latest.report_deleted || d.latest.security_report_id === -1) && (
+                    <small className="source-note">{t("Kaynak silindi", "Source deleted")}</small>
+                  )}
+                </td>
                 {!readonly && (
                   <td>
                     <div className="downloads">
@@ -664,7 +718,12 @@ function App() {
       <main>
         <header>
           <div className="left">
-            <button className="plain mobile" onClick={() => show(!drawer)}>
+            <button
+              className="plain mobile"
+              aria-label={t("Menü", "Menu")}
+              aria-expanded={drawer}
+              onClick={() => show(!drawer)}
+            >
               <Menu />
             </button>
             <h1>{title}</h1>
@@ -747,25 +806,21 @@ function App() {
                 <div className="stats">
                   {(
                     [
-                      [
-                        Server,
-                        t("Cihazlar", "Devices"),
-                        devices.length,
-                        () => go("devices"),
-                        "devices",
-                      ],
+                      [Server, t("Cihazlar", "Devices"), devices.length, () => go("devices"), "devices"],
                       ...(data.security?.risk != null
                         ? [
                             [
                               ShieldCheck,
-                              t("Risk puanı", "Risk score"),
+                              device || devices.length === 1
+                                ? t("Risk puanı", "Risk score")
+                                : t("Ort. risk", "Avg. risk"),
                               data.security.risk,
                               () => void openLatest(device, "overview"),
                               "risk",
                             ],
                             [
                               Activity,
-                              "CIS",
+                              device || devices.length === 1 ? "CIS" : t("Ort. CIS", "Avg. CIS"),
                               data.security.cis ?? "—",
                               () => void openLatest(device, "cis"),
                               "cis",
@@ -781,7 +836,7 @@ function App() {
                               ? [
                                   [
                                     ShieldAlert,
-                                    t("CVE", "CVEs"),
+                                    t("CVE eşleşmesi", "CVE matches"),
                                     data.security.vulnerabilities,
                                     () => void openLatest(device, "vulnerabilities"),
                                     "cve",
@@ -814,7 +869,17 @@ function App() {
                         </span>
                         <div>
                           {label}
-                          <strong>{value}</strong>
+                          <strong>
+                            {typeof value === "number"
+                              ? value.toLocaleString(lang, { maximumFractionDigits: 1 })
+                              : value}
+                            {mark === "cis" && typeof value === "number" ? "%" : ""}
+                          </strong>
+                          {mark === "cve" && data.security.unique_cves != null && (
+                            <small>
+                              {data.security.unique_cves} {t("benzersiz", "unique")}
+                            </small>
+                          )}
                         </div>
                       </button>
                     );
@@ -864,14 +929,11 @@ function App() {
                   <section className="card">
                     <CardHeading mark="risk">{t("Denetim skorları", "Audit scores")}</CardHeading>
                     <p>
-                      {t(
-                        "Son değerlendirmelerin cihaz ortalaması",
-                        "Fleet mean of the latest assessments",
-                      )}
+                      {t("Son değerlendirmelerin cihaz ortalaması", "Fleet mean of the latest assessments")}
                     </p>
                     <Chart
                       options={{
-                        grid: { top: 12, left: 120, right: 30, bottom: 24 },
+                        grid: { top: 12, left: 110, right: 56, bottom: 24 },
                         tooltip: { trigger: "axis" },
                         xAxis: {
                           type: "value",
@@ -886,7 +948,7 @@ function App() {
                             type: "bar",
                             barWidth: 14,
                             data: auditScores.map(([, value]) => ({
-                              value: value ?? 0,
+                              value: value ?? null,
                               itemStyle: {
                                 color:
                                   value == null
@@ -898,7 +960,12 @@ function App() {
                                         : "#0ca78b",
                               },
                             })),
-                            label: { show: true, position: "right", formatter: "{c}%" },
+                            label: {
+                              show: true,
+                              position: "right",
+                              formatter: ({ value }: { value: number }) =>
+                                value.toLocaleString(lang, { maximumFractionDigits: 1 }) + "%",
+                            },
                           },
                         ],
                       }}
@@ -966,7 +1033,7 @@ function App() {
                         series: [
                           {
                             type: "radar",
-                            data: [{ value: categories.map((k) => data.scores[k] ?? 0) }],
+                            data: [{ value: categories.map((k) => data.scores[k] ?? null) }],
                             areaStyle: { opacity: 0.2 },
                           },
                         ],
@@ -978,67 +1045,44 @@ function App() {
                   </section>
                 </div>
                 {inventory}
-                {!!data.tasks.filter((task) => task.ref.startsWith("finding/") && task.status !== "absent").length && (
+                {!!data.repeated.length && (
                   <section className="card">
                     <CardHeading mark="repeat">{t("Tekrarlayan bulgular", "Repeated findings")}</CardHeading>
                     <div className="scroll">
                       <table>
                         <thead>
                           <tr>
-                            {[t("Bulgu", "Finding"), t("Cihaz", "Devices"), t("Açık", "Open")].map((heading) => (
-                              <th key={heading}>{heading}</th>
-                            ))}
+                            {[t("Bulgu", "Finding"), t("Cihaz", "Devices"), t("Açık", "Open")].map(
+                              (heading) => (
+                                <th key={heading}>{heading}</th>
+                              ),
+                            )}
                           </tr>
                         </thead>
                         <tbody>
-                          {Object.entries(
-                            data.tasks
-                              .filter((task) => task.ref.startsWith("finding/") && task.status !== "absent")
-                              .reduce(
-                              (
-                                groups: Record<
-                                  string,
-                                  { devices: Set<number>; open: number; firstDevice: number }
-                                >,
-                                task,
-                              ) => {
-                                const key = task.ref;
-                                groups[key] ||= {
-                                  devices: new Set(),
-                                  open: 0,
-                                  firstDevice: task.device,
-                                };
-                                groups[key].devices.add(task.device);
-                                if (task.status === "open" || task.status === "progress") groups[key].open += 1;
-                                return groups;
-                              },
-                              {},
-                            ),
-                          )
-                            .filter(([, item]) => item.devices.size > 1)
-                            .slice(0, 12)
-                            .map(([ref, item]) => {
-                              const findingId = ref.split("/").pop() || ref;
-                              return (
-                                <tr key={ref}>
-                                  <td>
-                                    <button
-                                      type="button"
-                                      className="link"
-                                      onClick={() =>
-                                        void openLatest(String(item.firstDevice), "findings", {
-                                          finding: findingId,
-                                        })
-                                      }
-                                    >
-                                      {ref.replace("finding/", "")}
-                                    </button>
-                                  </td>
-                                  <td>{item.devices.size}</td>
-                                  <td>{item.open}</td>
-                                </tr>
-                              );
-                            })}
+                          {data.repeated.map((item) => {
+                            const ref = item.ref;
+                            const findingId = decodeURIComponent(ref.split("/").pop() || ref);
+                            return (
+                              <tr key={ref}>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="link"
+                                    onClick={() =>
+                                      void openLatest(String(item.firstDevice), "findings", {
+                                        finding: findingId,
+                                      })
+                                    }
+                                  >
+                                    {ref.replace("finding/", "")}
+                                  </button>
+                                </td>
+                                <td>{item.devices}</td>
+                                <td>{item.open}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1048,6 +1092,11 @@ function App() {
             )}
             {page === "devices" && (
               <>
+                {route.params.metric && (
+                  <p className="scope-banner">
+                    {t("Ayrıntıları görmek için bir cihaz seçin.", "Select a device to inspect this metric.")}
+                  </p>
+                )}
                 <p>
                   {t(
                     "Turuncu tarihler 30 gün içinde dolacak kayıtları, kırmızı tarihler süresi geçenleri gösterir.",
@@ -1057,37 +1106,41 @@ function App() {
                 {inventory}
               </>
             )}
-            {page === "analyses" && !route.id && (
-              <AnalysesPage
-                key={device}
-                device={device}
-                deviceName={device ? devices[0]?.name : ""}
-                t={t}
-                labels={labels}
-                readonly={!!readonly}
-                admin={!!admin}
-                errors={errors}
-                onError={msg}
-                onSaved={() => refresh("")}
-              />
-            )}
-            {page === "analyses" && route.id && (
-              <AnalysisDetail
-                key={route.id}
-                id={Number(route.id)}
-                initialSection={route.sub || "overview"}
-                initialParams={route.params}
-                t={t}
-                labels={labels}
-                readonly={!!readonly}
-                errors={errors}
-                onError={msg}
-                onSaved={() => refresh()}
-              />
-            )}
+            <React.Suspense fallback={<p role="status">{t("Yükleniyor…", "Loading…")}</p>}>
+              {page === "analyses" && !route.id && (
+                <AnalysesPage
+                  key={device}
+                  device={device}
+                  deviceName={device ? devices[0]?.name : ""}
+                  t={t}
+                  labels={labels}
+                  readonly={!!readonly}
+                  admin={!!admin}
+                  errors={errors}
+                  onError={msg}
+                  onSaved={() => refresh("")}
+                />
+              )}
+              {page === "analyses" && route.id && (
+                <AnalysisDetail
+                  key={route.id}
+                  id={Number(route.id)}
+                  initialSection={route.sub || "overview"}
+                  initialParams={route.params}
+                  t={t}
+                  labels={labels}
+                  readonly={!!readonly}
+                  errors={errors}
+                  onError={msg}
+                  onSaved={() => refresh()}
+                />
+              )}
+            </React.Suspense>
             {page === "tasks" && (
               <TasksPage
-                tasks={data.tasks}
+                key={device}
+                counts={{ ...data.counts, late: devices.reduce((sum, d) => sum + d.late, 0) }}
+                device={device}
                 devices={data.picker}
                 t={t}
                 labels={labels}
@@ -1099,6 +1152,8 @@ function App() {
             )}
             {page === "reports" && (
               <ReportsPage
+                device={device}
+                initialLang={lang}
                 data={data}
                 t={t}
                 errors={errors}
@@ -1106,14 +1161,8 @@ function App() {
                 readonly={!!readonly}
               />
             )}
-            {page === "schedules" && admin && (
-              <SchedulesPage
-                data={data}
-                t={t}
-                errors={errors}
-                onError={msg}
-                onSaved={() => refresh("")}
-              />
+            {page === "schedules" && admin && data.schedules && (
+              <SchedulesPage data={data} t={t} errors={errors} onError={msg} onSaved={() => refresh("")} />
             )}
             {page === "accounts" && admin && (
               <section className="card">
@@ -1124,7 +1173,7 @@ function App() {
                     {t("Kullanıcı ekle", "Add account")}
                   </button>
                 </div>
-                {data.accounts.map((u: User, i) => {
+                {(data.accounts || []).map((u: User, i) => {
                   const sessions = (data.sessions || []).filter((item) => item.account === u.name);
                   const otherSessions = sessions.filter((item) => !item.current).length;
                   return (
@@ -1141,13 +1190,22 @@ function App() {
                           className="plain"
                           onClick={async () => {
                             try {
-                              const result = await api("accounts/" + encodeURIComponent(u.name) + "/sessions", "DELETE");
+                              const result = await api<{ revoked: number }>(
+                                "accounts/" + encodeURIComponent(u.name) + "/sessions",
+                                "DELETE",
+                              );
                               await refresh();
                               msg(
-                                t(`${result.revoked} oturum kapatıldı.`, `${result.revoked} session(s) revoked.`),
+                                t(
+                                  `${result.revoked} oturum kapatıldı.`,
+                                  `${result.revoked} session(s) revoked.`,
+                                ),
                               );
                             } catch (error) {
-                              msg(errors[(error as Error).message] || t("İşlem tamamlanamadı.", "The action failed."));
+                              msg(
+                                errors[(error as Error).message] ||
+                                  t("İşlem tamamlanamadı.", "The action failed."),
+                              );
                             }
                           }}
                         >
@@ -1167,7 +1225,10 @@ function App() {
               <form className="card" onSubmit={(e) => submit(e, "theme")}>
                 <CardHeading mark="branding">{t("Kurumsal görünüm", "Organization branding")}</CardHeading>
                 <p>
-                  {t("Maskelenmiş raporlarda varsayılan marka kullanılır.", "Masked reports use the default brand.")}
+                  {t(
+                    "Maskelenmiş raporlarda varsayılan marka kullanılır.",
+                    "Masked reports use the default brand.",
+                  )}
                 </p>
                 <label>
                   {t("Kurum adı", "Organization")}
@@ -1237,7 +1298,13 @@ function App() {
                       "Devices, analyses, report files, tasks, history, schedules, encrypted backups and other accounts are removed; branding returns to defaults. Your signed-in administrator account is kept. This cannot be undone.",
                     )}
                   </p>
-                  <button className="plain" onClick={() => { setResetText(""); setResetOpen(true); }}>
+                  <button
+                    className="plain"
+                    onClick={() => {
+                      setResetText("");
+                      setResetOpen(true);
+                    }}
+                  >
                     <Database />
                     {t("Tüm verileri sıfırla", "Reset all data")}
                   </button>
@@ -1270,8 +1337,8 @@ function App() {
               <>
                 <p>
                   {t(
-                    "Aynı cihaz adını tekrar kullanırsanız geçmişe yeni bir kayıt eklenir.",
-                    "Reuse the same device name to add another observation.",
+                    "Aynı cihaz adıyla yapılan yüklemeler geçmişe eklenir. Saklamayı seçerseniz ek kanıt dosyaları da şifreli saklanır.",
+                    "Reuse the device name to add an observation. Retention includes encrypted copies of supporting files.",
                   )}
                 </p>
                 <div className="form-block">
@@ -1325,7 +1392,10 @@ function App() {
                   </label>
                   <label className="check wide">
                     <input type="checkbox" name="retain_backup" value="true" />
-                    {t("Yedeği şifreli sakla", "Keep an encrypted backup")}
+                    {t(
+                      "Yedeği ve ek dosyaları şifreli sakla",
+                      "Encrypt and retain the backup and attachments",
+                    )}
                   </label>
                 </div>
                 <div className="form-block">
@@ -1340,7 +1410,11 @@ function App() {
                   </label>
                   <label className="wide">
                     {t("Hedef adresler", "Target addresses")}
-                    <textarea name="targets_text" rows={3} placeholder="10.1.1.10&#10;10.20.1.0/24" />
+                    <textarea
+                      name="targets_text"
+                      rows={3}
+                      placeholder="10.1.1.10&#10;10.20.1.0/24"
+                    />
                   </label>
                   <label className="check wide">
                     <input type="checkbox" name="only_target" value="true" />
@@ -1390,7 +1464,13 @@ function App() {
                 </label>
                 <label>
                   {password} (12+)
-                  <input type="password" autoComplete="new-password" required={!user} name="password" minLength={12} />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    required={!user}
+                    name="password"
+                    minLength={12}
+                  />
                 </label>
                 <label>
                   {t("Rol", "Role")}
@@ -1468,7 +1548,10 @@ function App() {
                       try {
                         setTotpSetup(await api("account/totp/setup", "POST", {}));
                       } catch (error) {
-                        msg(errors[(error as Error).message] || t("Kurulum başlatılamadı", "Could not start setup"));
+                        msg(
+                          errors[(error as Error).message] ||
+                            t("Kurulum başlatılamadı", "Could not start setup"),
+                        );
                       } finally {
                         setBusy(false);
                       }
@@ -1546,8 +1629,8 @@ function App() {
         open={pendingRestore !== null}
         title={t("Yedeği geri yükle", "Restore backup")}
         message={t(
-          "Mevcut portal verileri bu yedekle değiştirilsin mi? Bu işlem geri alınamaz.",
-          "Replace current portal data with this backup? This cannot be undone.",
+          "Mevcut portal verileri bu yedekle değiştirilsin mi? Mevcut veritabanının bir önceki kopyası sunucuda tutulur.",
+          "Replace current portal data with this backup? One recovery copy will be retained on the server.",
         )}
         confirmLabel={t("Geri yükle", "Restore")}
         cancelLabel={t("Vazgeç", "Cancel")}
@@ -1622,7 +1705,12 @@ function App() {
               />
             </label>
             <div className="downloads">
-              <button type="button" className="plain" disabled={resetBusy} onClick={() => setResetOpen(false)}>
+              <button
+                type="button"
+                className="plain"
+                disabled={resetBusy}
+                onClick={() => setResetOpen(false)}
+              >
                 {t("Vazgeç", "Cancel")}
               </button>
               <button type="submit" disabled={resetBusy || resetText !== "RESET_ALL_DATA"}>

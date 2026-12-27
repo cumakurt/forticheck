@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
 from pathlib import Path
 
 from argon2.exceptions import VerificationError
@@ -40,16 +41,13 @@ def recall(db: Path) -> tuple[str, str] | None:
     return name, password
 
 
-def portal_admin(db: Path):
+def portal_admin(db: Path) -> sqlite3.Row | None:
     with connect(db) as conn:
-        row = conn.execute(
-            "SELECT name, password FROM accounts WHERE name='admin' AND role='admin' AND enabled"
+        row: sqlite3.Row | None = conn.execute(
+            """SELECT name, password FROM accounts WHERE role='admin' AND enabled
+               ORDER BY name='admin' DESC, name LIMIT 1"""
         ).fetchone()
-        if row:
-            return row
-        return conn.execute(
-            "SELECT name, password FROM accounts WHERE role='admin' AND enabled ORDER BY name LIMIT 1"
-        ).fetchone()
+        return row
 
 
 def current_password(db: Path) -> tuple[str, str] | None:

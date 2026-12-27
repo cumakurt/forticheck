@@ -8,8 +8,10 @@ import re
 import sqlite3
 import sys
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, TypeVar
 
 import click
 from rich.console import Console
@@ -51,7 +53,7 @@ def setup_logging(verbose: bool) -> None:
 class PortalGroup(click.Group):
     """Let Click resolve the same options and environment as an explicit serve."""
 
-    def parse_args(self, ctx, args):
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         if not args and not ctx.resilient_parsing:
             ctx.meta["open_browser"] = True
             args = ["serve"]
@@ -123,7 +125,10 @@ def rules_command(
             click.echo(f"  {other['kind']} · #{other['policy']} {field}".rstrip())
 
 
-def portal_db(func):
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+def portal_db(func: F) -> F:
     return click.option(
         "--db",
         type=click.Path(path_type=Path, dir_okay=False),
@@ -133,7 +138,7 @@ def portal_db(func):
     )(func)
 
 
-def archive_options(func):
+def archive_options(func: F) -> F:
     return portal_db(
         click.option("--no-portal", is_flag=True, help="Keep this report out of the local portal.")(
             func
@@ -141,7 +146,7 @@ def archive_options(func):
     )
 
 
-def publish(db: Path, **values) -> None:
+def publish(db: Path, **values: Any) -> None:
     from forticheck.portal.archive import save
 
     try:
@@ -153,7 +158,7 @@ def publish(db: Path, **values) -> None:
     click.echo(f"Portal · Analizler #{key} · {db}")
 
 
-def management_options(function):
+def management_options(function: F) -> F:
     file = click.Path(exists=True, dir_okay=False, path_type=Path)
     target = click.Path(dir_okay=False, path_type=Path)
     for option in [
@@ -180,7 +185,7 @@ def management_options(function):
 )
 @management_options
 @archive_options
-def manage(config: str, output: str | None, output_format: str, **options) -> None:
+def manage(config: str, output: str | None, output_format: str, **options: Any) -> None:
     """Audit backup inventory and governance, including nested VDOMs."""
     run_report(config, output, output_format, None, None, None, False, True, options)
 
@@ -286,7 +291,7 @@ def analyze(
     vdom: str | None,
     all_vdoms: bool,
     verbose: bool,
-    **options,
+    **options: Any,
 ) -> None:
     """Analyze a FortiGate configuration file for security risks."""
     if only_target and not targets:
@@ -311,7 +316,7 @@ def run_report(
     min_severity: str | None,
     verbose: bool,
     standalone: bool,
-    options: dict,
+    options: dict[str, Any],
 ) -> None:
     setup_logging(verbose)
 
@@ -505,7 +510,7 @@ def run_report(
         from tempfile import TemporaryDirectory
 
         with TemporaryDirectory() as tmp:
-            portal_outputs = {
+            portal_outputs: dict[str, Path] = {
                 fmt: outputs[fmt] for fmt in ("html", "json", "pdf") if fmt in outputs
             }
             missing = {
@@ -799,7 +804,7 @@ def run_due_reports(db: Path) -> None:
     from forticheck.portal.store import connect, initialize
 
     initialize(db)
-    with connect(db, write=True) as conn:
+    with connect(db) as conn:
         total = run_due(conn, datetime.now(UTC).date())
     click.echo(f"Reports created: {total}")
 

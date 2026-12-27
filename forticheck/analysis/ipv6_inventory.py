@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from forticheck.models.canonical import Device
 from forticheck.normalizer.resolver import ObjectResolver
 from forticheck.parsers.fortigate import FortiGateParser
 
 
-def build_ipv6_inventory(device: Device, resolver: ObjectResolver, parser: FortiGateParser) -> dict:
+def build_ipv6_inventory(device: Device, resolver: ObjectResolver, parser: FortiGateParser) -> dict[str, Any]:
     """Return IPv6 policies, addresses, and a simple exposure summary."""
-    policies = []
+    policies: list[dict[str, Any]] = []
     for policy in device.all_policies:
         if not policy.id.startswith("v6-"):
             continue

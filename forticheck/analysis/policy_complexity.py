@@ -7,9 +7,8 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from typing import Any
 
-from forticheck.models.canonical import Device, PolicyAction, PolicyRule
+from forticheck.models.canonical import Device, PolicyAction
 from forticheck.models.findings import Finding, FindingCategory, Severity
 from forticheck.normalizer.resolver import ObjectResolver
 

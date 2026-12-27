@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from forticheck.analysis.targets import vip_index, wan_interfaces
 from forticheck.models.canonical import Device, PolicyAction
 from forticheck.normalizer.resolver import ObjectResolver
@@ -9,10 +11,10 @@ from forticheck.normalizer.resolver import ObjectResolver
 MANAGEMENT = {"22", "23", "80", "443", "161", "3389", "ssh", "telnet", "http", "https", "snmp", "rdp"}
 
 
-def build_exposure_inventory(device: Device, resolver: ObjectResolver) -> tuple[list[dict], list[dict]]:
+def build_exposure_inventory(device: Device, resolver: ObjectResolver) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     vips = vip_index(device)
     wan = wan_interfaces(device)
-    services: list[dict] = []
+    services: list[dict[str, Any]] = []
     for policy in device.all_policies:
         if not policy.enabled or policy.action != PolicyAction.ACCEPT:
             continue

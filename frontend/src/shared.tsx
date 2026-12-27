@@ -1,31 +1,4 @@
 import React, { useEffect, useRef } from "react";
-import * as echarts from "echarts/core";
-import { BarChart, GaugeChart, GraphChart, HeatmapChart, LineChart, RadarChart, PieChart } from "echarts/charts";
-import {
-  GridComponent,
-  TooltipComponent,
-  RadarComponent,
-  LegendComponent,
-  VisualMapComponent,
-} from "echarts/components";
-import { SVGRenderer } from "echarts/renderers";
-
-echarts.use([
-  BarChart,
-  GaugeChart,
-  GraphChart,
-  HeatmapChart,
-  LineChart,
-  RadarChart,
-  PieChart,
-  GridComponent,
-  TooltipComponent,
-  RadarComponent,
-  LegendComponent,
-  VisualMapComponent,
-  SVGRenderer,
-]);
-
 export type Lang = "tr" | "en";
 export type Translate = (tr: string, en: string) => string;
 export type Status = "open" | "progress" | "closed" | "absent";
@@ -41,6 +14,13 @@ export type Stats = {
   domains: number;
   governance: number | null;
   pending: number;
+  report_deleted?: number;
+  security_report_id?: number;
+  report_id?: number;
+  security_vdom?: string;
+  only_target?: boolean;
+  security_observed?: string;
+  vulnerabilities?: number;
   risk?: number | null;
   cis?: number | null;
   findings?: number | null;
@@ -89,6 +69,8 @@ export type Dashboard = {
   picker: { id: number; name: string }[];
   theme: { title: string; color: string; logo: string };
   devices: Device[];
+  counts: Record<string, number>;
+  repeated: { ref: string; devices: number; open: number; firstDevice: number }[];
   tasks: Task[];
   aging: number[];
   controls: [string, string][];
@@ -103,14 +85,15 @@ export type Dashboard = {
     nat?: number | null;
     secrets?: number | null;
     vulnerabilities?: number | null;
+    unique_cves?: number | null;
   };
-  trend: { month: string; governance: number | null; pending: number }[];
-  accounts: User[];
+  trend: { month: string; risk: number | null; governance: number | null; pending: number }[];
+  accounts?: User[];
   sessions?: { account: string; expires: number; current: boolean }[];
-  audit: { actor: string; event: string; target: string; occurred: string }[];
+  audit?: { actor: string; event: string; target: string; occurred: string }[];
   date: string;
-  files: { id: number; schedule: number; created: string; format: string }[];
-  schedules: {
+  files?: { id: number; schedule: number; created: string; format: string }[];
+  schedules?: {
     id: number;
     interval_days: number;
     next_run: string;
@@ -123,44 +106,35 @@ export type Dashboard = {
   }[];
 };
 
-export const blue = "#275ddc",
-  mint = "#0ca78b",
-  amber = "#efa63e",
-  red = "#e55467";
-export const pct = (n?: number | null) => (n == null ? "—" : n + "%");
-export const stamp = (s: string) => s.slice(0, 16).replace("T", " ");
-
-export function Chart({
-  options,
-  className,
-  onPick,
-}: {
-  options: object;
-  className?: string;
-  onPick?: (params: { name?: string; seriesName?: string; data?: unknown }) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const chart = echarts.init(ref.current!, undefined, { renderer: "svg" });
-    chart.setOption({
-      color: [blue, mint, amber, red],
-      animation: false,
-      textStyle: { fontFamily: "system-ui" },
-      ...options,
-      tooltip: { renderMode: "richText", confine: true, ...(options as { tooltip?: object }).tooltip },
-    });
-    if (onPick) chart.on("click", onPick);
-    const ro = new ResizeObserver(() => chart.resize());
-    ro.observe(ref.current!);
-    return () => {
-      ro.disconnect();
-      chart.dispose();
-    };
-  }, [options, onPick]);
-  return <div className={"graph" + (className ? " " + className : "")} ref={ref} />;
+export { blue, mint, amber, red } from "./palette";
+export const pct = (n?: number | null) => (n == null ? "—" : Number(n.toFixed(1)) + "%");
+export const stamp = (s: string) => {
+  if (!s) return "—";
+  const d = new Date(s);
+  return Number.isNaN(d.valueOf()) ? s : d.toISOString().slice(0, 16).replace("T", " ");
+};
+export function severityLabel(t: Translate, value: string) {
+  const names: Record<string, string> = {
+    critical: "Kritik",
+    high: "Yüksek",
+    medium: "Orta",
+    low: "Düşük",
+    info: "Bilgi",
+  };
+  return names[value] ? t(names[value], value) : value;
 }
 
-export async function api(path: string, method = "GET", body?: object) {
+const ChartView = React.lazy(() => import("./charts"));
+
+export function Chart(props: React.ComponentProps<typeof ChartView>) {
+  return (
+    <React.Suspense fallback={<div className={"graph " + (props.className ?? "")} aria-busy="true" />}>
+      <ChartView {...props} />
+    </React.Suspense>
+  );
+}
+
+export async function api<T = unknown>(path: string, method = "GET", body?: object): Promise<T> {
   const form = body instanceof FormData;
   const hasBody = form || (!!body && method !== "DELETE" && method !== "GET" && method !== "HEAD");
   const res = await fetch("/api/" + path, {
@@ -176,8 +150,8 @@ export async function api(path: string, method = "GET", body?: object) {
   return value;
 }
 
-export async function downloadAnalysis(id: number, format: string) {
-  const res = await fetch("/api/analyses/" + id + "/files/" + format, {
+export async function downloadAnalysis(id: number, format: string, options = "") {
+  const res = await fetch("/api/analyses/" + id + "/files/" + format + options, {
     headers: { "X-FortiCheck": "1" },
   });
   if (!res.ok) throw Error((await res.json()).detail);

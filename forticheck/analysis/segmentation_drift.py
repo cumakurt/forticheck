@@ -6,7 +6,6 @@ Detects when firewall policies effectively nullify zone segmentation.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from forticheck.graph.builder import SecurityGraph
 from forticheck.models.canonical import Device
@@ -40,7 +39,7 @@ class SegmentationDriftEngine:
         # Actual access pairs (either direction)
         actual_pairs: set[tuple[str, str]] = set()
         for src, dst_data in exposure_matrix.items():
-            for dst in dst_data.keys():
+            for dst in dst_data:
                 if src != dst and dst_data.get(dst):
                     actual_pairs.add((src, dst))
                     actual_pairs.add((dst, src))  # bidirectional count

@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from "react";
+type TaskPage = { rows: Task[]; total: number; matched: number };
+import React, { useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { CardHeading } from "./marks";
 import { Task, Translate, api } from "./shared";
 
 export function TasksPage({
-  tasks,
+  counts,
+  device,
   devices,
   t,
   labels,
@@ -13,7 +15,8 @@ export function TasksPage({
   onError,
   onSaved,
 }: {
-  tasks: Task[];
+  counts: Record<string, number>;
+  device: string;
   devices: { id: number; name: string }[];
   t: Translate;
   labels: Record<string, string>;
@@ -24,40 +27,43 @@ export function TasksPage({
 }) {
   const [status, setStatus] = useState("");
   const [lateOnly, setLateOnly] = useState(false);
-  const [device, setDevice] = useState("");
+
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [owner, setOwner] = useState("");
   const [nextStatus, setNextStatus] = useState("open");
   const [due, setDue] = useState("");
   const [busy, setBusy] = useState(false);
-  const names = useMemo(
-    () => Object.fromEntries(devices.map((item) => [item.id, item.name])),
-    [devices],
-  );
-  const visible = useMemo(
-    () =>
-      tasks.filter((task) => {
-        const hay = [task.ref, task.kind, task.owner, names[task.device] || ""]
-          .join(" ")
-          .toLowerCase();
-        return (
-          (!status || task.status === status) &&
-          (!lateOnly || task.late) &&
-          (!device || String(task.device) === device) &&
-          hay.includes(query.trim().toLowerCase())
-        );
-      }),
-    [tasks, status, lateOnly, device, query, names],
-  );
-  const counts = useMemo(() => {
-    const result: Record<string, number> = { open: 0, progress: 0, closed: 0, absent: 0, late: 0 };
-    for (const task of tasks) {
-      result[task.status] = (result[task.status] || 0) + 1;
-      if (task.late) result.late += 1;
-    }
-    return result;
-  }, [tasks]);
+  const names = useMemo(() => Object.fromEntries(devices.map((item) => [item.id, item.name])), [devices]);
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<TaskPage>({ rows: [], total: 0, matched: 0 });
+  const visible = result.rows;
+  const pageSize = 50;
+  const params = new URLSearchParams({ status, late: String(lateOnly), q: query });
+  if (device) params.set("device", device);
+  const filters = params.toString();
+  useEffect(() => {
+    setPage(0);
+    setEditing(null);
+  }, [filters]);
+  useEffect(() => {
+    let stale = false;
+    const timer = setTimeout(() => {
+      api<TaskPage>("tasks?" + filters + "&offset=" + page * pageSize + "&limit=" + pageSize)
+        .then((value) => {
+          if (stale) return;
+          if (page > 0 && !value.rows.length) setPage(0);
+          else setResult(value);
+        })
+        .catch(() => {
+          if (!stale) onError(t("Görevler yüklenemedi.", "Could not load tasks."));
+        });
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      stale = true;
+    };
+  }, [filters, page, devices]);
 
   function editTask(task: Task) {
     setEditing(task.id);
@@ -85,10 +91,25 @@ export function TasksPage({
     }
   }
 
-  function exportCsv() {
+  async function exportCsv() {
+    const all: Task[] = [];
+    try {
+      setBusy(true);
+      while (true) {
+        const batch = await api<TaskPage>("tasks?" + filters + "&offset=" + all.length + "&limit=500");
+        all.push(...batch.rows);
+        if (!batch.rows.length || all.length >= batch.matched) break;
+      }
+    } catch {
+      onError(t("Görevler alınamadı.", "Could not fetch tasks."));
+      return;
+    } finally {
+      setBusy(false);
+    }
+
     const rows = [
       ["id", "device", "reference", "kind", "owner", "status", "due", "age", "late", "version"],
-      ...visible.map((task) => [
+      ...all.map((task) => [
         task.id,
         names[task.device] || String(task.device),
         task.ref,
@@ -112,17 +133,38 @@ export function TasksPage({
     URL.revokeObjectURL(url);
   }
 
+  function showPage(next: number) {
+    setPage(next);
+    document.getElementById("task-list")?.scrollIntoView();
+  }
+  const pager = (
+    <div className="pager">
+      <button className="plain" disabled={!page} onClick={() => showPage(page - 1)}>
+        {t("Önceki", "Previous")}
+      </button>
+      <span>
+        {page + 1} / {Math.max(1, Math.ceil(result.matched / pageSize))}
+      </span>
+      <button
+        className="plain"
+        disabled={(page + 1) * pageSize >= result.matched}
+        onClick={() => showPage(page + 1)}
+      >
+        {t("Sonraki", "Next")}
+      </button>
+    </div>
+  );
   return (
-    <section className="card">
+    <section id="task-list" className="card">
       <div className="row">
         <CardHeading mark="tasks">
-          {t("Görevler", "Tasks")} · {visible.length} / {tasks.length}
+          {t("Görevler", "Tasks")} · {result.matched} / {result.total}
         </CardHeading>
-        <button type="button" className="plain" onClick={exportCsv}>
+        <button type="button" className="plain" disabled={busy} onClick={exportCsv}>
           CSV
         </button>
       </div>
-      <div className="inspect-stats compact">
+      <div className="inspect-stats compact task-stats">
         <div className="inspect-stat">
           <small>{labels.open}</small>
           <strong>{counts.open || 0}</strong>
@@ -158,24 +200,13 @@ export function TasksPage({
             </option>
           ))}
         </select>
-        <select value={device} onChange={(event) => setDevice(event.target.value)}>
-          <option value="">{t("Tüm cihazlar", "All devices")}</option>
-          {devices.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
         <label className="check">
-          <input
-            type="checkbox"
-            checked={lateOnly}
-            onChange={(event) => setLateOnly(event.target.checked)}
-          />
+          <input type="checkbox" checked={lateOnly} onChange={(event) => setLateOnly(event.target.checked)} />
           {t("Yalnızca gecikmiş", "Overdue only")}
         </label>
       </div>
-      <div className="scroll">
+      {pager}
+      <div className="scroll task-table">
         <table>
           <thead>
             <tr>
@@ -202,13 +233,13 @@ export function TasksPage({
             )}
             {visible.map((task) => (
               <React.Fragment key={task.id}>
-                <tr>
-                  <td>{task.id}</td>
-                  <td>{names[task.device] || "—"}</td>
-                  <td>{task.ref}</td>
-                  <td>{labels[task.kind] || task.kind}</td>
-                  <td>{task.owner || "—"}</td>
-                  <td>
+                <tr className="task-card">
+                  <td data-title={t("#", "#")}>{task.id}</td>
+                  <td data-title={t("Cihaz", "Device")}>{names[task.device] || "—"}</td>
+                  <td data-title={t("Kayıt", "Reference")}>{task.ref}</td>
+                  <td data-title={t("Tür", "Kind")}>{labels[task.kind] || task.kind}</td>
+                  <td data-title={t("Sahip", "Owner")}>{task.owner || "—"}</td>
+                  <td data-title={t("Durum", "Status")}>
                     <span
                       className={
                         "tag " +
@@ -224,9 +255,9 @@ export function TasksPage({
                       {labels[task.status] || task.status}
                     </span>
                   </td>
-                  <td>{task.due || "—"}</td>
-                  <td>{task.age}</td>
-                  <td>
+                  <td data-title={t("Termin", "Due")}>{task.due || "—"}</td>
+                  <td data-title={t("Yaş", "Age")}>{task.age}</td>
+                  <td data-title={t("", "")}>
                     {!readonly && task.status !== "absent" && (
                       <button type="button" className="plain" onClick={() => editTask(task)}>
                         {t("Düzenle", "Edit")}
@@ -297,6 +328,7 @@ export function TasksPage({
           </tbody>
         </table>
       </div>
+      {result.matched > pageSize && pager}
       <p className="muted">
         {t(
           "Görevler cihaz bazında bulgu ve politika kayıtlarından üretilir; aynı kaydın tekrar görülmesi görevi yeniden açar.",

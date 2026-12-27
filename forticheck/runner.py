@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from collections import Counter
+from copy import copy
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -15,7 +17,8 @@ from forticheck.analysis.targets import filter_policies_by_targets
 from forticheck.core import Analyzer
 from forticheck.diff import ConfigDiffResult, diff_devices, policy_device
 from forticheck.management.controls import Register
-from forticheck.management.inventory import Inventory, inspect_backup
+from forticheck.management.history import PendingRun
+from forticheck.management.inventory import Inventory, digest, inspect_backup
 from forticheck.management.report import Options, build_management
 from forticheck.models.canonical import Device
 from forticheck.models.findings import AnalysisResult, Severity
@@ -34,17 +37,15 @@ class Assessment:
     standalone: bool
     minimum: Severity | None
     raw: bytes = b""
+    pending: PendingRun | None = None
+    evidence: tuple[tuple[str, bytes], ...] = ()
 
 
 def inventory_only(inventory: Inventory) -> bool:
     """CLI analyze falls back when security scoring cannot run safely."""
     domain = inventory.scope or "root"
-    tables = inventory.counts.get(domain, {}).get("tables", 0)
-    return bool(
-        inventory.errors
-        or tables > 1
-        or (inventory.nested and not inventory.scope)
-    )
+    tables = inventory.counts[domain]["tables"] if domain in inventory.counts else 0
+    return bool(inventory.errors or tables > 1 or (inventory.nested and not inventory.scope))
 
 
 def peek_vdom(data: bytes, vdom: str | None = None) -> str:
@@ -100,6 +101,12 @@ def list_backup_vdoms(data: bytes) -> list[str]:
     return parser.list_vdoms()
 
 
+def parsed_backup(data: bytes) -> FortiGateParser:
+    parser = FortiGateParser()
+    parser.parse_string(data.decode("utf-8-sig"))
+    return parser
+
+
 def summarize_vdoms(
     data: bytes,
     trust_overrides: dict[str, int] | None = None,
@@ -108,18 +115,26 @@ def summarize_vdoms(
     targets: list[str] | None = None,
     only_target: bool = False,
     exceptions: str | Path | None = None,
+    parsed: FortiGateParser | None = None,
+    existing: AnalysisResult | None = None,
 ) -> list[dict[str, Any]]:
     summaries = []
-    for name in list_backup_vdoms(data):
+    parser = parsed or parsed_backup(data)
+    for name in parser.list_vdoms():
         try:
-            result = analyze_backup(
-                data,
-                trust_overrides,
-                rules,
-                targets=targets,
-                only_target=only_target,
-                exceptions=exceptions,
-                vdom=name,
+            result = (
+                existing
+                if existing and existing.analysis_scope.get("vdom") == name
+                else analyze_backup(
+                    data,
+                    trust_overrides,
+                    rules,
+                    targets=targets,
+                    only_target=only_target,
+                    exceptions=exceptions,
+                    vdom=name,
+                    parsed=parser,
+                )
             )
         except ValueError:
             continue
@@ -145,9 +160,9 @@ def analyze_backup(
     only_target: bool = False,
     exceptions: str | Path | None = None,
     vdom: str | None = None,
+    parsed: FortiGateParser | None = None,
 ) -> AnalysisResult:
-    parser = FortiGateParser()
-    parser.parse_string(data.decode("utf-8-sig"))
+    parser = copy(parsed) if parsed else parsed_backup(data)
     selected = parser.apply_vdom(vdom)
     device, resolver = CanonicalModelBuilder(trust_overrides=trust_overrides).build(parser)
     target_list = list(targets or [])
@@ -197,11 +212,14 @@ def assess_backup(
     exceptions: str | Path | None = None,
     vdom: str | None = None,
     all_vdoms: bool = False,
+    inventory: Inventory | None = None,
 ) -> Assessment:
-    inventory = inspect_backup(data)
+    inventory = inventory or inspect_backup(data)
+    parsed = parsed_backup(data) if not standalone or inventory.nested else None
     selected = None
     if not standalone:
-        selected = peek_vdom(data, vdom)
+        assert parsed is not None
+        selected = copy(parsed).apply_vdom(vdom)
         if inventory.nested:
             inventory.select_vdom(selected)
     if not standalone and inventory_only(inventory):
@@ -217,6 +235,7 @@ def assess_backup(
             only_target=only_target,
             exceptions=exceptions,
             vdom=selected,
+            parsed=parsed,
         )
     )
     if not standalone and all_vdoms:
@@ -227,13 +246,28 @@ def assess_backup(
             targets=targets,
             only_target=only_target,
             exceptions=exceptions,
+            parsed=parsed,
+            existing=result,
         )
         result.analysis_scope["all_vdoms"] = True
+    # A display threshold never changes the identity of the assessment.
+    context = {
+        "targets": sorted(set(targets or [])),
+        "only_target": only_target,
+        "exceptions": _read_text(exceptions),
+        "rules": _read_text(rules),
+        "trust": trust_overrides or {},
+    }
+    scope = selected or "root"
+    if any(context.values()):
+        scope += "-" + digest(json.dumps(context, sort_keys=True).encode())[:20]
+    result.analysis_scope["task_scope"] = "" if scope == "root" else scope
+    options.pending = None
     management = build_management(
         inventory, register, options, today, None if standalone else result
     )
     if standalone and inventory.nested:
-        result.vdom_summaries = summarize_vdoms(data, trust_overrides, rules)
+        result.vdom_summaries = summarize_vdoms(data, trust_overrides, rules, parsed=parsed)
         management["vdom_summaries"] = result.vdom_summaries
     minimum = Severity(min_severity) if min_severity else None
     result.analysis_scope["inputs"] = _assessment_inputs(
@@ -248,7 +282,22 @@ def assess_backup(
         vdom=selected or vdom,
         all_vdoms=all_vdoms,
     )
-    return Assessment(inventory, result, management, standalone, minimum, data)
+    evidence = (
+        tuple(
+            (name, file.read_bytes())
+            for name, files in (
+                ("baseline", (options.baseline,) if options.baseline else ()),
+                ("peers", options.ha_peer),
+                ("certificates", options.certificate),
+            )
+            for file in files
+        )
+        if options.defer_history
+        else ()
+    )
+    return Assessment(
+        inventory, result, management, standalone, minimum, data, options.pending, evidence
+    )
 
 
 def _read_text(path: str | Path | None) -> str:
@@ -284,6 +333,11 @@ def _assessment_inputs(
         "all_vdoms": all_vdoms,
         "governance": register.model_dump(mode="json"),
         "checksum": options.expected_sha256 or "",
+        "extra_files": {
+            "baseline": int(bool(options.baseline)),
+            "peers": len(options.ha_peer),
+            "certificates": len(options.certificate),
+        },
     }
 
 
@@ -297,9 +351,8 @@ def write_reports(
     try:
         if "html" in outputs or "pdf" in outputs:
             if html_path is None:
-                handle = tempfile.NamedTemporaryFile(suffix=".html", delete=False)
-                handle.close()
-                temporary = Path(handle.name)
+                with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as handle:
+                    temporary = Path(handle.name)
                 html_path = temporary
             engine.generate_html(assessment.result, str(html_path))
         if "json" in outputs:
@@ -323,9 +376,7 @@ def assessment_summary(assessment: Assessment) -> dict[str, Any]:
     summary.update(
         zones=assessment.result.total_zones,
         firmware=assessment.result.firmware_version,
-        severity={
-            level.value: counts[level.value] for level in export_levels(assessment.minimum)
-        },
+        severity={level.value: counts[level.value] for level in export_levels(assessment.minimum)},
         minimum=assessment.minimum.value if assessment.minimum else None,
     )
     return summary
@@ -346,8 +397,11 @@ def compare_backups(
         parser.parse_string(text)
         return policy_device(parser)
 
-    result = diff_devices(parse(before), parse(after))
+    old, new = parse(before), parse(after)
     selected = (vdom or "").strip()
+    if selected and not any(d.name == selected for d in old.vdoms + new.vdoms):
+        raise ValueError("VDOM not found in either backup")
+    result = diff_devices(old, new)
     if not selected:
         return result
     result.added = [item for item in result.added if item.vdom == selected]

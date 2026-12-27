@@ -44,7 +44,7 @@ class BehaviorChainEngine:
             ))
 
         # Find potential "bridge" zones - zones that connect many others
-        nodes = graph.get_all_zone_nodes()
+        graph.get_all_zone_nodes()
         bridge_scores: dict[str, int] = {}
         for src, dst, depth in transitive:
             if depth >= 2:
@@ -52,8 +52,8 @@ class BehaviorChainEngine:
                     path = nx.shortest_path(graph.graph, src, dst)
                     for mid in path[1:-1]:
                         bridge_scores[mid] = bridge_scores.get(mid, 0) + 1
-                except Exception:
-                    pass
+                except (nx.NetworkXNoPath, nx.NodeNotFound):
+                    continue
 
         for zone, count in sorted(bridge_scores.items(), key=lambda x: -x[1])[:3]:
             if count >= 5:

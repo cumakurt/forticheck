@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from forticheck.models.canonical import Device
 from forticheck.models.findings import Finding, FindingCategory, Severity
@@ -59,21 +60,21 @@ class StaleObjectAnalyzer:
                 ))
 
         # Unused service objects (per VDOM we have device.all_service_objects)
-        for obj in device.all_service_objects:
-            if obj.name in SKIP_SERVICE_NAMES:
+        for service in device.all_service_objects:
+            if service.name in SKIP_SERVICE_NAMES:
                 continue
-            if obj.name not in used_services:
+            if service.name not in used_services:
                 findings.append(Finding(
-                    id=f"STALE-SVC-{obj.name}",
+                    id=f"STALE-SVC-{service.name}",
                     category=FindingCategory.STALE_OBJECT,
                     severity=Severity.INFO,
-                    title=f"Unused Service Object: {obj.name}",
+                    title=f"Unused Service Object: {service.name}",
                     description=(
-                        f"Service object '{obj.name}' is defined but not referenced by any "
+                        f"Service object '{service.name}' is defined but not referenced by any "
                         "firewall policy. Consider removing it."
                     ),
                     remediation="Remove unused service objects from the configuration.",
-                    details={"object_type": "service", "object_name": obj.name},
+                    details={"object_type": "service", "object_name": service.name},
                 ))
 
         logger.info("Stale object analysis: %d unused objects found", len(findings))

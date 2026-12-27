@@ -11,11 +11,12 @@ import os
 import re
 import secrets
 import time
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from argon2.exceptions import VerificationError
@@ -26,6 +27,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from forticheck import __version__
@@ -44,6 +47,7 @@ from forticheck.portal.store import (
     remove_device,
     reset_all,
     restore_database,
+    task_page,
 )
 from forticheck.portal.workspace import (
     archive_assessment,
@@ -68,7 +72,9 @@ class Login(Input):
     code: str | None = Field(None, max_length=16)
 
 
-class Account(Login):
+class Account(Input):
+    name: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,48}$")
+    code: str | None = Field(None, max_length=16)
     role: Literal["admin", "auditor", "viewer"]
     enabled: bool = True
     password: str | None = Field(
@@ -130,15 +136,15 @@ def normalize_logo(data: bytes) -> str:
         raise HTTPException(422, "logo") from exc
 
 
-def tick(path):
-    with connect(path, write=True) as db:
+def tick(path: Path) -> None:
+    with connect(path) as db:
         run_due(db, datetime.now(UTC).date())
 
 
-def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
+def create_app(path: Path, *, secure: bool = False, scheduler: bool = True) -> FastAPI:
     initialize(path)
 
-    async def timer():
+    async def timer() -> None:
         while True:
             try:
                 await run_in_threadpool(tick, path)
@@ -147,7 +153,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
             await asyncio.sleep(60)
 
     @asynccontextmanager
-    async def lifespan(app):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         task = asyncio.create_task(timer()) if scheduler else None
         try:
             yield
@@ -163,7 +169,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
     dummy = HASHER.hash(secrets.token_hex(32))
 
     @app.middleware("http")
-    async def protect(request, call_next):
+    async def protect(request: Request, call_next: RequestResponseEndpoint) -> Response:
         if request.method not in ("GET", "HEAD"):
             if request.headers.get("x-forticheck") != "1":
                 return JSONResponse({"detail": "origin"}, 403)
@@ -200,11 +206,11 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return response
 
     @app.exception_handler(RequestValidationError)
-    async def validation(request, exc):
+    async def validation(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"detail": "invalid"}, 422)
 
     @app.get("/api/health")
-    def health():
+    def health() -> dict[str, Any]:
         try:
             with connect(path) as db:
                 db.execute("SELECT 1").fetchone()
@@ -220,10 +226,10 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
             "time": now(),
         }
 
-    def session_key(request):
+    def session_key(request: Request) -> str:
         return digest(request.cookies.get(COOKIE, "").encode())
 
-    def user(request: Request):
+    def user(request: Request) -> dict[str, Any]:
         with connect(path) as db:
             row = db.execute(
                 """SELECT a.name,a.role,a.totp_secret FROM sessions s
@@ -237,12 +243,12 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
 
     signed_in = Depends(user)
 
-    def editor(u=signed_in):
+    def editor(u: dict[str, Any] = signed_in) -> dict[str, Any]:
         if u["role"] == "viewer":
             raise HTTPException(403, "role")
         return u
 
-    def admin(u=signed_in):
+    def admin(u: dict[str, Any] = signed_in) -> dict[str, Any]:
         if u["role"] != "admin":
             raise HTTPException(403, "role")
         return u
@@ -253,7 +259,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
     restore_file = File()
 
     @app.post("/api/login")
-    def login(credentials: Login, response: Response):
+    def login(credentials: Login, response: Response) -> dict[str, Any]:
         with connect(path) as db:
             since = (datetime.now(UTC) - timedelta(minutes=5)).isoformat(timespec="seconds")
             failures = db.execute(
@@ -266,11 +272,13 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
                 "SELECT * FROM accounts WHERE name=? AND enabled", (credentials.name,)
             ).fetchone()
         try:
-            success = HASHER.verify(row["password"] if row else dummy, credentials.password)
+            success: bool = HASHER.verify(row["password"] if row else dummy, credentials.password)
         except VerificationError:
             success = False
         if success and row and row["totp_secret"]:
-            success = bool(credentials.code) and totp.verify(row["totp_secret"], credentials.code)
+            success = credentials.code is not None and totp.verify(
+                row["totp_secret"], credentials.code
+            )
         if not success or not row:
             with connect(path, write=True) as db:
                 audit(db, credentials.name, "login.failed")
@@ -294,18 +302,50 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"name": row["name"], "role": row["role"]}
 
     @app.post("/api/logout")
-    def logout(request: Request, response: Response, u=signed_in):
+    def logout(
+        request: Request, response: Response, u: dict[str, Any] = signed_in
+    ) -> dict[str, Any]:
         with connect(path, write=True) as db:
             db.execute("DELETE FROM sessions WHERE digest=?", (session_key(request),))
             audit(db, u["name"], "logout")
         response.delete_cookie(COOKIE)
         return {"ok": True}
 
+    @app.get("/api/tasks")
+    def tasks_page(
+        device: int | None = None,
+        status: Literal["", "open", "progress", "closed", "absent"] = "",
+        late: bool = False,
+        q: str = "",
+        offset: int = 0,
+        limit: int = 50,
+        u: dict[str, Any] = signed_in,
+    ) -> dict[str, Any]:
+        if not 1 <= limit <= 500 or offset < 0:
+            raise HTTPException(422, "invalid")
+        with connect(path) as db:
+            return task_page(
+                db,
+                device=device,
+                masked=u["role"] == "viewer",
+                status=status,
+                late=late,
+                query=q,
+                offset=offset,
+                limit=limit,
+            )
+
     @app.get("/api/dashboard")
-    def overview(request: Request, device: int | None = None, u=signed_in):
+    def overview(
+        request: Request,
+        device: int | None = None,
+        compact: bool = False,
+        view: str = "",
+        u: dict[str, Any] = signed_in,
+    ) -> dict[str, Any]:
         with connect(path) as db:
             try:
-                data = dashboard(db, device, u["role"] == "viewer")
+                data = dashboard(db, device, u["role"] == "viewer", compact=compact)
             except ValueError as exc:
                 raise HTTPException(404, "missing_device") from exc
             data.update(user=u, controls=CONTROLS, version=__version__)
@@ -313,13 +353,14 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
                 {"id": r["id"], "name": f"FW-{r['id']:03}" if data["masked"] else r["name"]}
                 for r in db.execute("SELECT id,name FROM devices ORDER BY id")
             ]
-            data["files"] = [
-                dict(r)
-                for r in db.execute(
-                    "SELECT id,schedule,created,format FROM artifacts ORDER BY id DESC LIMIT 100"
-                )
-            ]
-            if u["role"] == "admin":
+            if not compact or view == "schedules":
+                data["files"] = [
+                    dict(r)
+                    for r in db.execute(
+                        "SELECT id,schedule,created,format FROM artifacts ORDER BY id DESC LIMIT 100"
+                    )
+                ]
+            if u["role"] == "admin" and (not compact or view == "schedules"):
                 data["schedules"] = [
                     dict(r)
                     for r in db.execute(
@@ -327,6 +368,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
                            LEFT JOIN devices d ON d.id=s.device ORDER BY s.id DESC"""
                     )
                 ]
+            if u["role"] == "admin" and (not compact or view == "accounts"):
                 data["accounts"] = [
                     dict(r)
                     for r in db.execute("SELECT name,role,enabled FROM accounts ORDER BY name")
@@ -343,19 +385,19 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
                         (int(time.time()),),
                     )
                 ]
+            if u["role"] == "admin" and not compact:
                 data["audit"] = [
-                    dict(r)
-                    for r in db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 250")
+                    dict(r) for r in db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 250")
                 ]
             return data
 
     @app.post("/api/account/totp/setup")
-    def totp_setup(u=signed_in):
+    def totp_setup(u: dict[str, Any] = signed_in) -> dict[str, Any]:
         secret = totp.new_secret()
         return {"secret": secret, "uri": totp.provisioning_uri(u["name"], secret)}
 
     @app.put("/api/account/totp")
-    def totp_enable(values: TotpEnable, u=signed_in):
+    def totp_enable(values: TotpEnable, u: dict[str, Any] = signed_in) -> dict[str, Any]:
         secret = values.secret.replace(" ", "").replace("-", "").upper()
         try:
             base64.b32decode(secret + "=" * (-len(secret) % 8))
@@ -369,7 +411,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/account/totp/disable")
-    def totp_disable(values: TotpDisable, u=signed_in):
+    def totp_disable(values: TotpDisable, u: dict[str, Any] = signed_in) -> dict[str, Any]:
         with connect(path) as db:
             row = db.execute(
                 "SELECT password,totp_secret FROM accounts WHERE name=?", (u["name"],)
@@ -380,7 +422,9 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
             valid = False
         if not valid:
             raise HTTPException(422, "password_current")
-        if row["totp_secret"] and not (values.code and totp.verify(row["totp_secret"], values.code)):
+        if row["totp_secret"] and not (
+            values.code and totp.verify(row["totp_secret"], values.code)
+        ):
             raise HTTPException(422, "invalid")
         with connect(path, write=True) as db:
             db.execute("UPDATE accounts SET totp_secret=NULL WHERE name=?", (u["name"],))
@@ -388,7 +432,9 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/password")
-    def change_password(values: PasswordChange, request: Request, response: Response, u=signed_in):
+    def change_password(
+        values: PasswordChange, request: Request, response: Response, u: dict[str, Any] = signed_in
+    ) -> dict[str, Any]:
         with connect(path) as db:
             row = db.execute("SELECT password FROM accounts WHERE name=?", (u["name"],)).fetchone()
         try:
@@ -400,12 +446,17 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         encoded = HASHER.hash(values.new)
         with connect(path, write=True) as db:
             db.execute("UPDATE accounts SET password=? WHERE name=?", (encoded, u["name"]))
-            db.execute("DELETE FROM sessions WHERE account=? AND digest<>?", (u["name"], session_key(request)))
+            db.execute(
+                "DELETE FROM sessions WHERE account=? AND digest<>?",
+                (u["name"], session_key(request)),
+            )
             audit(db, u["name"], "password.changed")
         return {"ok": True}
 
     @app.delete("/api/accounts/{name}/sessions")
-    def revoke_sessions(name: str, request: Request, u=administrator):
+    def revoke_sessions(
+        name: str, request: Request, u: dict[str, Any] = administrator
+    ) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if not db.execute("SELECT 1 FROM accounts WHERE name=?", (name,)).fetchone():
                 raise HTTPException(404, "missing")
@@ -424,8 +475,8 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         end: date | None = None,
         offset: int = 0,
         limit: int = 100,
-        u=administrator,
-    ):
+        u: dict[str, Any] = administrator,
+    ) -> dict[str, Any]:
         if offset < 0 or limit < 1 or limit > 500:
             raise HTTPException(422, "invalid")
         where = ["1=1"]
@@ -437,7 +488,9 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
             where.append("event=?")
             params.append(event)
         if q:
-            where.append("(instr(lower(actor),lower(?)) OR instr(lower(event),lower(?)) OR instr(lower(target),lower(?)))")
+            where.append(
+                "(instr(lower(actor),lower(?)) OR instr(lower(event),lower(?)) OR instr(lower(target),lower(?)))"
+            )
             params.extend([q, q, q])
         if start:
             where.append("occurred>=?")
@@ -458,7 +511,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"total": total, "rows": rows}
 
     @app.get("/api/backup")
-    def export_backup(u=administrator):
+    def export_backup(u: dict[str, Any] = administrator) -> Response:
         content = backup_database(path)
         with connect(path, write=True) as db:
             audit(db, u["name"], "data.exported")
@@ -471,7 +524,9 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         )
 
     @app.post("/api/restore")
-    def import_backup(file: UploadFile = restore_file, u=administrator):
+    def import_backup(
+        file: UploadFile = restore_file, u: dict[str, Any] = administrator
+    ) -> dict[str, Any]:
         limit = 128 * 1024 * 1024
         raw = file.file.read(limit + 1)
         if len(raw) > limit:
@@ -505,8 +560,8 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         vdom: str = Form(""),
         all_vdoms: bool = Form(False),
         retain_backup: bool = Form(False),
-        u=operator,
-    ):
+        u: dict[str, Any] = operator,
+    ) -> dict[str, Any]:
         name = name.strip()
         if not name or not name.isprintable():
             raise HTTPException(422, "invalid")
@@ -532,12 +587,14 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
                     vdom=vdom,
                     all_vdoms=all_vdoms,
                     history=path.with_name(path.stem + ".history.sqlite"),
-                    device_key=name or None,
+                    device_key=name or "",
                     discover_from=path,
                 )
                 key = archive_assessment(path, u["name"], assessment, name, retain=retain_backup)
                 with connect(path) as db:
-                    device = db.execute("SELECT id FROM devices WHERE name=?", (name,)).fetchone()[0]
+                    device = db.execute("SELECT id FROM devices WHERE name=?", (name,)).fetchone()[
+                        0
+                    ]
         except HTTPException:
             raise
         except (TypeError, ValueError, yaml.YAMLError, RecursionError) as exc:
@@ -546,7 +603,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"device": device, "id": key}
 
     @app.put("/api/devices/{key}")
-    def update_device(key: int, values: Lifecycle, u=operator):
+    def update_device(key: int, values: Lifecycle, u: dict[str, Any] = operator) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if not db.execute(
                 "UPDATE devices SET asset=:asset,license_until=:license_until,support_until=:support_until WHERE id=:id",
@@ -557,7 +614,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.delete("/api/devices/{key}")
-    def delete_device(key: int, u=operator):
+    def delete_device(key: int, u: dict[str, Any] = operator) -> dict[str, Any]:
         with connect(path, write=True) as db:
             name = remove_device(db, key)
             if name is None:
@@ -566,7 +623,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.put("/api/tasks/{key}")
-    def assign(key: int, values: Assignment, u=operator):
+    def assign(key: int, values: Assignment, u: dict[str, Any] = operator) -> dict[str, Any]:
         with connect(path, write=True) as db:
             stamp = now()
             if not db.execute(
@@ -591,7 +648,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.put("/api/accounts")
-    def save_account(values: Account, u=administrator):
+    def save_account(values: Account, u: dict[str, Any] = administrator) -> dict[str, Any]:
         try:
             with connect(path, write=True) as db:
                 account(db, u["name"], values.name, values.role, values.password, values.enabled)
@@ -604,12 +661,15 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/reset")
-    def reset(values: ResetData, request: Request, u=administrator):
+    def reset(
+        values: ResetData, request: Request, u: dict[str, Any] = administrator
+    ) -> dict[str, Any]:
         if values.confirm != "RESET_ALL_DATA":
             raise HTTPException(422, "confirm")
         with connect(path, write=True) as db:
             reset_all(db, u["name"], session_key(request))
         for extra in (
+            path.with_suffix(path.suffix + ".previous"),
             path.with_suffix(path.suffix + ".key"),
             path.with_name(path.stem + ".history.sqlite"),
             path.with_name(path.stem + ".history.sqlite-wal"),
@@ -627,8 +687,8 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         color: str = Form(pattern=r"^#[0-9a-fA-F]{6}$"),
         logo: Annotated[UploadFile | None, File()] = None,
         reset: bool = Form(False),
-        u=administrator,
-    ):
+        u: dict[str, Any] = administrator,
+    ) -> dict[str, Any]:
         if logo and logo.size and logo.size > 2000000:
             raise HTTPException(413, "size")
         encoded = normalize_logo(logo.file.read(2000001)) if logo and logo.filename else None
@@ -641,7 +701,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/schedules")
-    def schedule(values: Schedule, u=administrator):
+    def schedule(values: Schedule, u: dict[str, Any] = administrator) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if (
                 values.device
@@ -656,7 +716,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"id": key}
 
     @app.post("/api/schedules/{key}/toggle")
-    def toggle(key: int, u=administrator):
+    def toggle(key: int, u: dict[str, Any] = administrator) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if not db.execute("UPDATE schedules SET enabled=1-enabled WHERE id=?", (key,)).rowcount:
                 raise HTTPException(404, "missing")
@@ -664,7 +724,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return {"ok": True}
 
     @app.delete("/api/schedules/{key}")
-    def cancel_schedule(key: int, u=administrator):
+    def cancel_schedule(key: int, u: dict[str, Any] = administrator) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if not db.execute("SELECT 1 FROM schedules WHERE id=?", (key,)).fetchone():
                 raise HTTPException(404, "missing")
@@ -673,7 +733,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
             audit(db, u["name"], "schedule.cancelled", key)
         return {"ok": True}
 
-    def download(content, fmt):
+    def download(content: bytes, fmt: str) -> Response:
         return Response(
             content,
             media_type=MIME[fmt],
@@ -689,8 +749,8 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         lang: Lang = "tr",
         audience: Audience = "executive",
         masked: bool = True,
-        u=signed_in,
-    ):
+        u: dict[str, Any] = signed_in,
+    ) -> Response:
         with connect(path) as db:
             try:
                 data = dashboard(db, device, masked or u["role"] == "viewer")
@@ -705,7 +765,7 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
         return download(content, fmt)
 
     @app.get("/api/files/{key}")
-    def artifact(key: int, u=signed_in):
+    def artifact(key: int, u: dict[str, Any] = signed_in) -> Response:
         with connect(path, write=True) as db:
             row = db.execute("SELECT * FROM artifacts WHERE id=?", (key,)).fetchone()
             if not row:
@@ -716,12 +776,14 @@ def create_app(path: Path, *, secure=False, scheduler=True) -> FastAPI:
     routes(app, path, signed_in, operator, administrator)
 
     @app.get("/")
-    def index():
+    def index() -> FileResponse:
         return FileResponse(STATIC / "index.html")
 
     @app.get("/logo.svg")
-    def logo():
+    def logo() -> FileResponse:
         return FileResponse(STATIC.parent.parent / "reporting" / "forticheck.svg")
 
-    app.mount("/static", StaticFiles(directory=STATIC))
+    app.mount(
+        "/static", GZipMiddleware(StaticFiles(directory=STATIC), minimum_size=1024, compresslevel=5)
+    )
     return app

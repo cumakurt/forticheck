@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { CardHeading } from "./marks";
 import { Chart, Translate, text } from "./shared";
 
@@ -23,8 +23,8 @@ type Rule = {
     differences?: string[];
   }[];
 };
-type Audit = { rules: Rule[]; counts: Record<string, number> };
-type HistoricalPolicy = Pick<Rule, "id" | "vdom" | "name" | "enabled">;
+export type Audit = { rules: Rule[]; counts: Record<string, number> };
+export type HistoricalPolicy = Pick<Rule, "id" | "vdom" | "name" | "enabled">;
 type Finding = {
   id: string;
   title: string;

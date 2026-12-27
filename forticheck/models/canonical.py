@@ -8,10 +8,9 @@ produce instances of these models.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
-
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -120,16 +119,16 @@ class UserRole(str, Enum):
 class SecurityProfiles(BaseModel):
     """Security inspection profiles attached to a policy."""
 
-    antivirus: Optional[str] = None
-    ips: Optional[str] = None
-    web_filter: Optional[str] = None
-    app_control: Optional[str] = None
-    ssl_inspection: Optional[str] = None
-    dlp: Optional[str] = None
-    email_filter: Optional[str] = None
-    file_filter: Optional[str] = None
-    dns_filter: Optional[str] = None
-    waf: Optional[str] = None
+    antivirus: str | None = None
+    ips: str | None = None
+    web_filter: str | None = None
+    app_control: str | None = None
+    ssl_inspection: str | None = None
+    dlp: str | None = None
+    email_filter: str | None = None
+    file_filter: str | None = None
+    dns_filter: str | None = None
+    waf: str | None = None
 
     @property
     def has_any(self) -> bool:
@@ -208,13 +207,13 @@ class Interface(BaseModel):
     id: str
     name: str
     type: InterfaceType = InterfaceType.PHYSICAL
-    ip_address: Optional[str] = None  # CIDR notation  e.g. "10.1.1.1/24"
-    zone: Optional[str] = None  # Zone name
+    ip_address: str | None = None  # CIDR notation  e.g. "10.1.1.1/24"
+    zone: str | None = None  # Zone name
     vdom: str = "root"
     status: InterfaceStatus = InterfaceStatus.UP
     connected_networks: list[str] = Field(default_factory=list)
-    vlan_id: Optional[int] = None
-    parent_interface: Optional[str] = None
+    vlan_id: int | None = None
+    parent_interface: str | None = None
     description: str = ""
     role: str = ""
 
@@ -286,6 +285,9 @@ class PolicyRule(BaseModel):
     # Resolved fields (populated during normalization)
     resolved_src_cidrs: list[str] = Field(default_factory=list)
     resolved_dst_cidrs: list[str] = Field(default_factory=list)
+    log_mode: str = ""
+    service_negate: bool = False
+    transport_ports: dict[str, list[str]] = Field(default_factory=dict)
     resolved_services: list[str] = Field(default_factory=list)
 
     @property
@@ -325,7 +327,7 @@ class Route(BaseModel):
 
     id: str
     destination: str  # CIDR, e.g. "0.0.0.0/0"
-    gateway: Optional[str] = None
+    gateway: str | None = None
     interface: str = ""
     distance: int = 10
     priority: int = 0
@@ -372,7 +374,7 @@ class UserGroup(BaseModel):
     auth_type: str = ""  # local, radius, ldap, tacacs
     guest_access: bool = False
     sslvpn_portal: str = ""  # Associated SSL VPN portal
-    match_entries: list[dict] = Field(default_factory=list)  # LDAP/RADIUS match
+    match_entries: list[dict[str, Any]] = Field(default_factory=list)  # LDAP/RADIUS match
 
 
 class VPNTunnel(BaseModel):

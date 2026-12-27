@@ -35,7 +35,7 @@ def _timestamp(local: str, utc: str, fmt: str) -> datetime:
 
 def deadlines(
     policies: list[dict[str, Any]],
-    schedules: dict[tuple[str, str], dict],
+    schedules: dict[tuple[str, str], dict[str, Any]],
     today: date,
     window: int,
 ) -> list[dict[str, Any]]:

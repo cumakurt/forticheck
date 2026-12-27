@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import Any
 
 from forticheck.analysis.attack_path import AttackPathEngine
 from forticheck.analysis.engines import EastWestAnalyzer
@@ -37,7 +38,7 @@ def simulate_disable(
     device: Device,
     resolver: ObjectResolver,
     policy_ids: list[str],
-) -> dict:
+) -> dict[str, Any]:
     """Rebuild the graph with the given policies disabled and measure remaining exposure."""
     clone = deepcopy(device)
     wanted = set(policy_ids)
@@ -67,7 +68,7 @@ def simulate_disable(
     }
 
 
-def build_what_if(device: Device, resolver: ObjectResolver, result: AnalysisResult) -> list[dict]:
+def build_what_if(device: Device, resolver: ObjectResolver, result: AnalysisResult) -> list[dict[str, Any]]:
     """Precompute disable scenarios for high-impact policies."""
     baseline_paths = len(result.attack_paths)
     baseline_pairs = _pair_count(result.zone_exposure_matrix)

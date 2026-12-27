@@ -112,7 +112,7 @@ class NatAudit:
             names.update(_tokens(policy.get("dstaddr6")))
         return names
 
-    def _vips(self, parser, referenced, findings):
+    def _vips(self, parser: FortiGateParser, referenced: set[str], findings: list[Finding]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str], list[str]]:
         rows: list[dict[str, Any]] = []
         conflicts_map: dict[tuple[str, str, str, str], list[str]] = {}
         wide_ports: list[str] = []
@@ -219,7 +219,7 @@ class NatAudit:
             )
         return rows, conflicts, wide_ports, unreferenced
 
-    def _policies(self, parser, policies, findings):
+    def _policies(self, parser: FortiGateParser, policies: list[dict[str, Any]], findings: list[Finding]) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
         pool_names = {
             _name(row) for row in _rows(parser, "firewall ippool", "firewall ippool6")
         }

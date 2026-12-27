@@ -6,9 +6,10 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from forticheck.management.controls import Register, assess
-from forticheck.management.history import record_run
+from forticheck.management.history import PendingRun, record_run
 from forticheck.management.inventory import Inventory, identity
 from forticheck.models.findings import AnalysisResult
 
@@ -21,6 +22,8 @@ class Options:
     expected_sha256: str | None = None
     history: Path | None = None
     device_key: str | None = None
+    defer_history: bool = False
+    pending: PendingRun | None = None
 
 
 def build_management(
@@ -29,7 +32,7 @@ def build_management(
     options: Options,
     today: date,
     result: AnalysisResult | None = None,
-) -> dict:
+) -> dict[str, Any]:
     report = assess(
         inv,
         register,
@@ -41,11 +44,7 @@ def build_management(
     )
     report["standalone"] = result is None
     scoped = bool(
-        result
-        and (
-            result.analysis_scope.get("only_target")
-            or result.analysis_scope.get("ipv6")
-        )
+        result and (result.analysis_scope.get("only_target") or result.analysis_scope.get("ipv6"))
     )
     if result is not None and not scoped and report["processed"] != result.total_policies:
         report["backup"]["errors"].append("Inventory and analysis policy counts disagree")
@@ -63,13 +62,17 @@ def build_management(
             "secrets": round(float((result.secrets_audit or {}).get("score") or 0), 1),
             "vulnerabilities": int((result.vulnerability_audit or {}).get("total") or 0),
         }
+        domain = result.analysis_scope.get("vdom") or inv.scope or "root"
+        scope = result.analysis_scope.get("task_scope", "")
         for finding in result.findings:
             report["actions"].append(
                 {
-                    "id": identity("finding", finding.category.value, finding.id),
+                    "id": identity(
+                        "finding", *([scope] if scope else []), finding.category.value, finding.id
+                    ),
                     "item": finding.id,
                     "check": finding.category.value,
-                    "vdom": "root",
+                    "vdom": domain,
                     "owner": "",
                 }
             )
@@ -108,7 +111,13 @@ def build_management(
                 "cis": report["security"]["cis"] if result else None,
                 "findings": len(result.findings) if result else None,
             }
-            report["history"] = record_run(
-                options.history, identity(mode, device), today, inv.snapshot, set(ids), metrics
-            )
+            key = identity(mode, device)
+            if result and result.analysis_scope.get("task_scope"):
+                key += "/" + identity(result.analysis_scope["task_scope"])
+            args = (options.history, key, today, inv.snapshot, set(ids), metrics)
+            if options.defer_history:
+                options.pending = PendingRun(*args)
+                report["history"] = options.pending.preview()
+            else:
+                report["history"] = record_run(*args)
     return report

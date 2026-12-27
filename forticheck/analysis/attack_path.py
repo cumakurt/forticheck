@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
+from typing import Any
 
 from forticheck.graph.builder import SecurityGraph
 from forticheck.models.findings import (
@@ -101,8 +102,8 @@ class AttackPathEngine:
                 affected_zones=[path.start_zone, path.end_zone],
                 risk_score=path.risk_score,
                 remediation=(
-                    f"Break this attack path by restricting access between "
-                    f"intermediate zones. Apply security profiles to each hop."
+                    "Break this attack path by restricting access between "
+                    "intermediate zones. Apply security profiles to each hop."
                 ),
                 details={
                     "hop_count": path.hop_count,
@@ -128,13 +129,13 @@ class AttackPathEngine:
     # ------------------------------------------------------------------
 
     def _bfs_attack_paths(self, graph: SecurityGraph,
-                          source: str) -> list[list[dict]]:
+                          source: str) -> list[list[dict[str, Any]]]:
         """BFS to find all paths from source with increasing trust."""
-        all_paths: list[list[dict]] = []
+        all_paths: list[list[dict[str, Any]]] = []
 
         # Queue: (current_node, path_so_far, visited_set)
         initial_entry = {"node": source, "edge": None}
-        queue: deque = deque([(source, [initial_entry], {source})])
+        queue: deque[tuple[str, list[dict[str, Any]], set[str]]] = deque([(source, [initial_entry], {source})])
 
         while queue:
             current, path, visited = queue.popleft()
@@ -171,7 +172,7 @@ class AttackPathEngine:
         return all_paths
 
     def _build_attack_path(self, graph: SecurityGraph,
-                           raw_path: list[dict], path_id: str,
+                           raw_path: list[dict[str, Any]], path_id: str,
                            is_internet: bool = False) -> AttackPath:
         """Convert raw BFS path to AttackPath model."""
         hops: list[AttackPathHop] = []
@@ -201,7 +202,7 @@ class AttackPathEngine:
             hops.append(hop)
 
         # Calculate risk score
-        start_trust = graph.get_trust_level(raw_path[0]["node"])
+        graph.get_trust_level(raw_path[0]["node"])
         end_trust = graph.get_trust_level(raw_path[-1]["node"])
         risk = self._calculate_path_risk(
             total_trust_gain, len(hops), end_trust, is_internet,

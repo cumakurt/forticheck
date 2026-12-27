@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ heading }}</title>
+<style>
+  :root { --brand:#{{ color }}; --line:#dbe4f1; --ink:#152d46 }
+  * { box-sizing:border-box }
+  body { font:14px/1.5 system-ui; color:var(--ink); max-width:1200px; margin:32px auto; padding:0 20px }
+  header { display:flex; align-items:center; gap:18px; padding-bottom:18px; border-bottom:3px solid var(--brand) }
+  img { max-width:150px; height:46px; object-fit:contain }
+  h1,h2 { margin:0; line-height:1.3; overflow-wrap:anywhere }
+  h1 { font-size:22px }
+  h2 { font-size:18px; margin:24px 0 10px; break-after:avoid }
+  p { margin:4px 0 0; color:#50637d }
+  dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0 }
+  dl div { background:#f2f6fc; border-radius:8px; padding:10px 12px; overflow-wrap:anywhere }
+  dt { color:#475c77; font-size:.9em }
+  dd { margin:2px 0 0; font-weight:700; font-size:1.2em }
+  .scroll { overflow:auto }
+  table { width:100%; border-collapse:collapse; text-align:left; table-layout:fixed }
+  th,td { padding:9px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; vertical-align:top }
+  th { background:#e8effa; color:#1a3656 }
+  tr { break-inside:avoid }
+  thead { display:table-header-group }
+  tbody tr:nth-child(even) { background:#f7f9fd }
+  .bar { display:block; height:5px; margin-top:4px; background:#e1e9f4; border-radius:4px; overflow:hidden }
+  .bar i { display:block; height:100%; background:var(--brand) }
+  @media screen {
+    table { min-width:var(--minimum) }
+  }
+  @media screen and (max-width:660px) {
+    body { margin:18px auto; padding:0 12px }
+    dl { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    header { flex-direction:column; align-items:flex-start; gap:8px }
+    h1 { font-size:19px }
+  }
+  @page {
+    size:A4 landscape; margin:13mm;
+    @bottom-left { content:'FortiCheck'; font:9pt sans-serif; color:#50637d }
+    @bottom-right { content:counter(page)' / 'counter(pages); font:9pt sans-serif; color:#50637d }
+  }
+  @media print {
+    body { margin:0; max-width:none; padding:0; font-size:11px; line-height:1.35; print-color-adjust:exact }
+    header { padding-bottom:10px }
+    h1 { font-size:18px }
+    h2 { font-size:15px; margin:16px 0 8px }
+    td,th { padding:6px 5px }
+    .scroll { overflow:visible }
+    dl { grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px }
+    dl div { padding:8px }
+    .severity { break-inside:avoid }
+    .severity + section { break-before:page }
+  }
+</style>
+</head>
+<body>
+<header>
+  <img alt="" src="{{ logo }}">
+  <div><h1>{{ heading }}</h1><p>{{ note }}</p></div>
+</header>
+{% for label, columns, rows in tables %}
+  {% set severity = label in ['Severity', 'Önem'] %}
+  <section{% if severity %} class="severity"{% endif %}>
+  <h2>{{ label }}</h2>
+  {% if label in ['Summary', 'Özet'] %}
+    <dl>{% for name, value in rows %}
+      <div><dt>{{ name }}</dt><dd>{{ display(value) }}</dd></div>
+    {% endfor %}</dl>
+  {% else %}
+    {% if severity %}{% set peak = rows | map(attribute=1) | max %}{% endif %}
+    <div class="scroll" role="region" aria-label="{{ label }}" tabindex="0">
+      <table style="--minimum:{{ columns|length * 112 }}px">
+        <colgroup>{% for size in widths(label, columns) %}<col style="width:{{ size }}%">{% endfor %}</colgroup>
+        <thead><tr>{% for title in columns %}<th scope="col">{{ title }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in rows %}<tr>
+          {% for value in row %}
+            <td>{{ display(value) }}
+            {% if value is number and columns[loop.index0] == 'Risk' %}
+              <span class="bar" aria-hidden="true"><i style="width:{{ value }}%;background:{{ '#cc3852' if value >= 70 else '#cc8416' if value >= 40 else '#098675' }}"></i></span>
+            {% elif severity and loop.index == 2 and peak %}
+              <span class="bar" aria-hidden="true"><i style="width:{{ (100*value/peak)|round(2) }}%"></i></span>
+            {% endif %}</td>
+          {% endfor %}
+        </tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  </section>
+{% endfor %}
+</body>
+</html>

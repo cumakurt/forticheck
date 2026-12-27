@@ -44,7 +44,7 @@ def _network(value: Any) -> IPNetwork | None:
     tokens = _tokens(value)
     if not tokens:
         return None
-    if len(tokens) >= 2 and tokens[1].startswith("255."):
+    if len(tokens) == 2 and "." in tokens[1]:
         candidate = f"{tokens[0]}/{tokens[1]}"
     elif len(tokens) == 1 and "/" in tokens[0]:
         candidate = tokens[0]
@@ -101,7 +101,9 @@ class NetworkAudit:
             "interfaces": not (overlaps or cleartext or vlan_conflicts),
             "zones": not (duplicate_zone_members or empty_zones),
             "references": not any(references["missing"].values()),
-            "routing": not (routes["invalid"] or routes["gateway_issues"] or routes["missing_devices"]),
+            "routing": not (
+                routes["invalid"] or routes["gateway_issues"] or routes["missing_devices"]
+            ),
         }
         checks = list(areas.values())
         inventory = {
@@ -122,7 +124,9 @@ class NetworkAudit:
         }
         return findings, inventory
 
-    def _interfaces(self, parser, findings):
+    def _interfaces(
+        self, parser: FortiGateParser, findings: list[Finding]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str], list[dict[str, Any]]]:
         rows: list[dict[str, Any]] = []
         networks: list[tuple[str, IPNetwork]] = []
         cleartext: list[str] = []
@@ -221,7 +225,9 @@ class NetworkAudit:
             )
         return rows, overlaps, cleartext, vlan_conflicts
 
-    def _zones(self, parser, findings):
+    def _zones(
+        self, parser: FortiGateParser, findings: list[Finding]
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         rows: list[dict[str, Any]] = []
         membership: dict[str, list[str]] = {}
         empty: list[str] = []
@@ -270,16 +276,14 @@ class NetworkAudit:
                     FindingCategory.ZONE_ISOLATION,
                     Severity.LOW,
                     "Zones have no member interfaces",
-                    "These zones are defined without any interface: "
-                    + ", ".join(empty)
-                    + ".",
+                    "These zones are defined without any interface: " + ", ".join(empty) + ".",
                     "Remove unused zones or attach the intended interfaces.",
                     {"zones": empty},
                 )
             )
         return rows, duplicate_members, empty
 
-    def _references(self, parser, findings):
+    def _references(self, parser: FortiGateParser, findings: list[Finding]) -> dict[str, Any]:
         interface_names = {_name(row) for row in parser.get_system_interfaces()}
         zones = _rows(parser, "system zone")
         zone_names = {_name(row) for row in zones}
@@ -297,8 +301,7 @@ class NetworkAudit:
             )
         } | {"all", "any"}
         services = {
-            _name(row)
-            for row in _rows(parser, "firewall service custom", "firewall service group")
+            _name(row) for row in _rows(parser, "firewall service custom", "firewall service group")
         } | {"all", "any"}
         schedules = {
             _name(row)
@@ -314,10 +317,16 @@ class NetworkAudit:
             "vip_interfaces": [],
         }
 
-        def add(kind: str, items: list[str]) -> None:
-            for item in items:
-                if item not in missing[kind]:
-                    missing[kind].append(item)
+        normalized_interfaces = {item.lower() for item in valid_interfaces}
+        normalized_addresses = {item.lower() for item in addresses}
+        normalized_services = {item.lower() for item in services}
+        normalized_schedules = {item.lower() for item in schedules}
+        seen: set[tuple[str, str]] = set()
+
+        def add(kind: str, item: str) -> None:
+            if (kind, item) not in seen:
+                missing[kind].append(item)
+                seen.add((kind, item))
 
         for zone in zones:
             for member in _zone_members(zone):
@@ -328,21 +337,19 @@ class NetworkAudit:
             ("firewall addrgrp", {"firewall address", "firewall addrgrp"}),
             ("firewall addrgrp6", {"firewall address6", "firewall addrgrp6"}),
         ):
-            catalog = {_name(row) for row in _rows(parser, *members_section)}
+            catalog = {_name(row).lower() for row in _rows(parser, *members_section)} | {
+                "all",
+                "any",
+            }
             for group in _rows(parser, section):
                 for member in _tokens(group.get("member")):
-                    if member.lower() not in {item.lower() for item in catalog | {"all", "any"}}:
+                    if member.lower() not in catalog:
                         add("group_members", f"{_name(group)}:{member}")
-        service_catalog = {
-            _name(row) for row in _rows(parser, "firewall service custom", "firewall service group")
-        }
         for group in _rows(parser, "firewall service group"):
             for member in _tokens(group.get("member")):
-                if member.lower() not in {item.lower() for item in service_catalog | {"all", "any"}}:
+                if member.lower() not in normalized_services:
                     add("group_members", f"{_name(group)}:{member}")
-        vip_catalog = {
-            _name(row) for row in _rows(parser, "firewall vip", "firewall vipgrp")
-        }
+        vip_catalog = {_name(row) for row in _rows(parser, "firewall vip", "firewall vipgrp")}
         for group in _rows(parser, "firewall vipgrp"):
             for member in _tokens(group.get("member")):
                 if member not in vip_catalog:
@@ -352,17 +359,17 @@ class NetworkAudit:
             pid = _name(raw)
             for field in ("srcintf", "dstintf"):
                 for value in _tokens(raw.get(field)):
-                    if value.lower() not in {item.lower() for item in valid_interfaces}:
+                    if value.lower() not in normalized_interfaces:
                         add("interfaces", f"{pid}:{value}")
             for field in ("srcaddr", "dstaddr", "srcaddr6", "dstaddr6"):
                 for value in _tokens(raw.get(field)):
-                    if value.lower() not in {item.lower() for item in addresses}:
+                    if value.lower() not in normalized_addresses:
                         add("addresses", f"{pid}:{value}")
             for value in _tokens(raw.get("service")):
-                if value.lower() not in {item.lower() for item in services}:
+                if value.lower() not in normalized_services:
                     add("services", f"{pid}:{value}")
             schedule = _text(raw.get("schedule"))
-            if schedule and schedule.lower() not in {item.lower() for item in schedules}:
+            if schedule and schedule.lower() not in normalized_schedules:
                 add("schedules", f"{pid}:{schedule}")
 
         route_devices: list[str] = []
@@ -427,7 +434,8 @@ class NetworkAudit:
                     FindingCategory.ROUTING_RISK,
                     Severity.MEDIUM,
                     title,
-                    f"{len(values)} dangling reference(s): " + ", ".join(values[:30])
+                    f"{len(values)} dangling reference(s): "
+                    + ", ".join(values[:30])
                     + (" ..." if len(values) > 30 else "")
                     + ".",
                     remediation,
@@ -436,7 +444,9 @@ class NetworkAudit:
             )
         return {"missing": missing, "routes": route_devices}
 
-    def _routes(self, parser, interfaces, findings):
+    def _routes(
+        self, parser: FortiGateParser, interfaces: list[dict[str, Any]], findings: list[Finding]
+    ) -> dict[str, Any]:
         by_name = {row["name"]: row for row in interfaces}
         rows: list[dict[str, Any]] = []
         invalid: list[str] = []
@@ -453,6 +463,11 @@ class NetworkAudit:
         for raw in parser.get_static_routes():
             ident = _name(raw)
             destination = _text(raw.get("dst"))
+            network = _network(destination)
+            if network is not None:
+                destination = str(network)
+            elif not destination and not raw.get("dstaddr"):
+                destination = "0.0.0.0/0"
             gateway = _text(raw.get("gateway"))
             device_name = _text(raw.get("device"))
             status = _text(raw.get("status") or "enable").lower()

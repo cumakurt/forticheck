@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from forticheck.models.findings import Finding, FindingCategory, Severity
 from forticheck.parsers.fortigate import FortiGateParser

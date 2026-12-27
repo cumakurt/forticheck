@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import ClassVar, Optional
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
 
@@ -88,7 +88,7 @@ class Finding(BaseModel):
     affected_zones: list[str] = Field(default_factory=list)
     risk_score: float = 0.0
     remediation: str = ""
-    details: dict = Field(default_factory=dict)  # engine-specific extra data
+    details: dict[str, Any] = Field(default_factory=dict)  # engine-specific extra data
     mitre: list[str] = Field(default_factory=list)
     mitre_tactics: list[str] = Field(default_factory=list)
 
@@ -188,44 +188,44 @@ class AnalysisResult(BaseModel):
     zone_exposure_matrix: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
     device_risk_score: float = 0.0
     # User & VPN data for reporting
-    users: list[dict] = Field(default_factory=list)
-    user_groups: list[dict] = Field(default_factory=list)
-    vpn_tunnels: list[dict] = Field(default_factory=list)
-    admin_users: list[dict] = Field(default_factory=list)
+    users: list[dict[str, Any]] = Field(default_factory=list)
+    user_groups: list[dict[str, Any]] = Field(default_factory=list)
+    vpn_tunnels: list[dict[str, Any]] = Field(default_factory=list)
+    admin_users: list[dict[str, Any]] = Field(default_factory=list)
     cis_score: float = 0.0
     # Infrastructure overview for report
-    interfaces: list[dict] = Field(default_factory=list)
-    zones: list[dict] = Field(default_factory=list)
+    interfaces: list[dict[str, Any]] = Field(default_factory=list)
+    zones: list[dict[str, Any]] = Field(default_factory=list)
     # Next-gen analysis outputs
-    blast_radius_map: dict[str, dict] = Field(default_factory=dict)  # zone -> {reachable_count, sensitive_services, ...}
-    transitive_access_pairs: list[dict] = Field(default_factory=list)
+    blast_radius_map: dict[str, dict[str, Any]] = Field(default_factory=dict)  # zone -> {reachable_count, sensitive_services, ...}
+    transitive_access_pairs: list[dict[str, Any]] = Field(default_factory=list)
     segmentation_effectiveness: float = 0.0
     lateral_movement_scores: dict[str, float] = Field(default_factory=dict)
-    implicit_trust_findings: list[dict] = Field(default_factory=list)
+    implicit_trust_findings: list[dict[str, Any]] = Field(default_factory=list)
     # Rule-police analysis outputs
-    target_analyses: list[dict] = Field(default_factory=list)
-    accepted_findings: list[dict] = Field(default_factory=list)
-    internet_services: list[dict] = Field(default_factory=list)
-    vip_mappings: list[dict] = Field(default_factory=list)
-    traffic_flows: dict = Field(default_factory=dict)
-    zone_isolation: dict = Field(default_factory=dict)
-    policy_complexity: list[dict] = Field(default_factory=list)
+    target_analyses: list[dict[str, Any]] = Field(default_factory=list)
+    accepted_findings: list[dict[str, Any]] = Field(default_factory=list)
+    internet_services: list[dict[str, Any]] = Field(default_factory=list)
+    vip_mappings: list[dict[str, Any]] = Field(default_factory=list)
+    traffic_flows: dict[str, Any] = Field(default_factory=dict)
+    zone_isolation: dict[str, Any] = Field(default_factory=dict)
+    policy_complexity: list[dict[str, Any]] = Field(default_factory=list)
     remediation_script: str = ""
-    analysis_scope: dict = Field(default_factory=dict)
+    analysis_scope: dict[str, Any] = Field(default_factory=dict)
     unused_zones: list[str] = Field(default_factory=list)
     active_zones: list[str] = Field(default_factory=list)
-    what_if: list[dict] = Field(default_factory=list)
-    ipv6: dict = Field(default_factory=dict)
-    vdom_summaries: list[dict] = Field(default_factory=list)
-    topology: dict = Field(default_factory=dict)
-    hardening: dict = Field(default_factory=dict)
+    what_if: list[dict[str, Any]] = Field(default_factory=list)
+    ipv6: dict[str, Any] = Field(default_factory=dict)
+    vdom_summaries: list[dict[str, Any]] = Field(default_factory=list)
+    topology: dict[str, Any] = Field(default_factory=dict)
+    hardening: dict[str, Any] = Field(default_factory=dict)
     hardening_score: float = 0.0
-    coverage: dict = Field(default_factory=dict)
+    coverage: dict[str, Any] = Field(default_factory=dict)
     coverage_score: float = 0.0
-    network_audit: dict = Field(default_factory=dict)
-    nat_audit: dict = Field(default_factory=dict)
-    secrets_audit: dict = Field(default_factory=dict)
-    vulnerability_audit: dict = Field(default_factory=dict)
+    network_audit: dict[str, Any] = Field(default_factory=dict)
+    nat_audit: dict[str, Any] = Field(default_factory=dict)
+    secrets_audit: dict[str, Any] = Field(default_factory=dict)
+    vulnerability_audit: dict[str, Any] = Field(default_factory=dict)
 
     @property
     def critical_findings(self) -> list[Finding]:

@@ -2,23 +2,25 @@
 
 import json
 import re
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from lxml import etree, html
 
 from forticheck.portal.archive import management_summary, save, timestamp
 
 
-def read_html(path):
+def read_html(path: Path) -> tuple[str, str, str | None, dict[str, Any]]:
     root = html.fromstring(
         path.read_bytes(), parser=html.HTMLParser(encoding="utf-8", no_network=True)
     )
 
-    def field(xpath):
-        return root.xpath(xpath)[0].text_content().strip()
+    def field(xpath: str) -> str:
+        return str(root.xpath(xpath)[0].text_content()).strip()
 
-    def rate(value):
+    def rate(value: str) -> float | None:
         return None if value == "N/A" else float(value.rstrip("%"))
 
     title = field("//title")
@@ -31,15 +33,15 @@ def read_html(path):
         '//*[@id="management"]//div[@class="section-content governance"]/p[1]'
     ):
         raise ValueError
-    summary = dict(
-        coverage=rate(stats[0].text),
-        governance=rate(stats[1].text),
-        reliable=True,
-        pending=int(field('//*[@id="management"]//span[@class="badge"]').split()[0]),
-        policies=int(
+    summary: dict[str, Any] = {
+        "coverage": rate(stats[0].text),
+        "governance": rate(stats[1].text),
+        "reliable": True,
+        "pending": int(field('//*[@id="management"]//span[@class="badge"]').split()[0]),
+        "policies": int(
             field('//*[@id="management"]//p[contains(text(),"declared policy records")]').split()[0]
         ),
-    )
+    }
     vulnerability = root.xpath('//*[@id="vulnerabilities"]//span[@class="badge"]')
     if vulnerability:
         try:
@@ -66,7 +68,7 @@ def read_html(path):
     return metadata[0].text_content(), "analyze", timestamp(metadata[-1].text_content()), summary
 
 
-def read_json(path):
+def read_json(path: Path) -> tuple[str, str, str | None, dict[str, Any]]:
     data = json.loads(path.read_bytes())
     if all(k in data for k in ("before_hostname", "after_hostname", "added", "removed", "changed")):
         return (
@@ -91,8 +93,8 @@ def read_json(path):
     return data["device_hostname"], "analyze", timestamp(data["analysis_timestamp"]), summary
 
 
-def import_files(db: Path, paths, actor="cli"):
-    groups = {}
+def import_files(db: Path, paths: Iterable[Path], actor: str = "cli") -> Iterator[tuple[Path, int]]:
+    groups: dict[Path, dict[str, Path]] = {}
     for path in paths:
         if path.suffix not in (".html", ".json"):
             raise ValueError("Expected FortiCheck HTML or JSON")
@@ -108,7 +110,7 @@ def import_files(db: Path, paths, actor="cli"):
                     raise ValueError
                 stamp = stamp or date
             if not isinstance(device, str) or not isinstance(summary.get("severity", {}), dict):
-                raise ValueError
+                raise TypeError
             json.dumps(summary, allow_nan=False)
         except (
             ValueError,

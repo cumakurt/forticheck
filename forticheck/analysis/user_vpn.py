@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from forticheck.models.canonical import Device, UserRole, UserType
 from forticheck.models.findings import Finding, FindingCategory, Severity
@@ -124,7 +125,7 @@ class UserVpnAnalyzer:
         logger.info("User/VPN analysis: %d findings", len(findings))
         return findings
 
-    def get_stats(self, device: Device) -> dict:
+    def get_stats(self, device: Device) -> dict[str, Any]:
         """Collect reporting stats."""
         # Clean user objects for JSON report
         user_list = [u.model_dump(mode="json") for u in device.all_users]

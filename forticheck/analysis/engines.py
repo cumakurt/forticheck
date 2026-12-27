@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from forticheck.graph.builder import SecurityGraph
-from forticheck.models.canonical import Device, PolicyAction, PolicyRule, ServiceSensitivity
+from forticheck.models.canonical import Device, PolicyAction, ServiceSensitivity
 from forticheck.models.findings import Finding, FindingCategory, Severity
 from forticheck.normalizer.resolver import ObjectResolver
 
@@ -131,11 +132,11 @@ class EastWestAnalyzer:
     """Analyze lateral movement risk between internal zones."""
 
     # Sensitive services for lateral movement
-    LATERAL_SERVICES = {"SMB", "RDP", "SSH", "WINRM", "TELNET", "VNC", "MS-SQL", "MYSQL"}
-    LATERAL_PORTS = {"445", "3389", "22", "5985", "5986", "23", "5900", "1433", "3306"}
+    LATERAL_SERVICES = frozenset({"SMB", "RDP", "SSH", "WINRM", "TELNET", "VNC", "MS-SQL", "MYSQL"})
+    LATERAL_PORTS = frozenset({"445", "3389", "22", "5985", "5986", "23", "5900", "1433", "3306"})
 
     def analyze(self, graph: SecurityGraph, device: Device,
-                resolver: ObjectResolver) -> tuple[list[Finding], dict]:
+                resolver: ObjectResolver) -> tuple[list[Finding], dict[str, Any]]:
         """Analyze east-west exposure.
 
         Returns findings and a zone exposure matrix.
@@ -182,7 +183,7 @@ class EastWestAnalyzer:
                 exposure_matrix[src][dst] = self._dedupe(all_services + resolved_services)
 
                 # Check for sensitive lateral movement services
-                service_hit = set(s.upper() for s in all_services) & self.LATERAL_SERVICES
+                service_hit = {s.upper() for s in all_services} & self.LATERAL_SERVICES
                 port_hit = set(resolved_services) & self.LATERAL_PORTS
                 has_any_svc = any(e.get("is_any_service") for e in dst_edges)
 

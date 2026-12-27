@@ -28,8 +28,7 @@ body {
   min-width: 300px;
   background:
     radial-gradient(ellipse at 0% 0%, #e4edff 0%, transparent 42%),
-    radial-gradient(ellipse at 100% 0%, #e7f7f2 0%, transparent 36%),
-    #eef3f9;
+    radial-gradient(ellipse at 100% 0%, #e7f7f2 0%, transparent 36%), #eef3f9;
 }
 h1 {
   font-size: 28px;
@@ -502,34 +501,58 @@ td .plain {
   border-bottom: 1px solid var(--line);
 }
 .section-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+}
+.section-nav select {
+  display: none;
+}
+.section-group {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  position: sticky;
-  top: 68px;
-  z-index: 5;
-  padding: 10px;
-  background: color-mix(in srgb, #eef3f9 88%, white);
-  backdrop-filter: blur(10px);
-  border: 1px solid #e3ebf5;
-  border-radius: 14px;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+.section-group small {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #526581;
+  letter-spacing: 0.06em;
+  padding: 4px 8px 8px;
 }
 .section-nav button {
+  justify-content: flex-start;
   box-shadow: none;
-  padding: 8px 11px;
-  border-radius: 999px;
-  flex: none;
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 12px;
+  min-height: 30px;
+  overflow-wrap: anywhere;
 }
-.section-nav .nav-item {
-  display: inline-flex;
+.scope-summary,
+.source-note {
+  display: grid;
+  gap: 5px;
+  align-content: center;
+}
+.scope-banner {
+  background: #e7f0ff;
+  border-left: 3px solid var(--primary);
+  padding: 12px;
+  color: #203d65;
+  border-radius: 6px;
+}
+.pager {
+  display: flex;
+  gap: 12px;
   align-items: center;
-  gap: 6px;
-}
-.section-nav .nav-item small {
-  color: #6b7c93;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  justify-content: flex-end;
+  margin: 12px 0;
 }
 .graph.coverage-areas {
   height: 520px;
@@ -994,8 +1017,7 @@ dialog::backdrop,
   padding: 24px;
   background:
     radial-gradient(ellipse at 12% 8%, #dce8ff, transparent 52%),
-    radial-gradient(ellipse at 90% 92%, #d5f4ec, transparent 48%),
-    #eef3f9;
+    radial-gradient(ellipse at 90% 92%, #d5f4ec, transparent 48%), #eef3f9;
 }
 .login-shell {
   width: min(920px, 100%);
@@ -1128,9 +1150,22 @@ dialog form > button {
     height: 235px;
   }
   .section-nav {
-    top: 62px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 8px;
+  }
+  .section-nav select {
+    display: block;
+    width: 100%;
+  }
+  .section-group {
+    display: none;
+  }
+  .app main > header {
+    position: static;
+    backdrop-filter: none;
   }
 }
 @media (max-width: 1200px) {
@@ -1144,8 +1179,6 @@ dialog form > button {
   .grid,
   .inspect-grid,
   .donut-row,
-  .inspect-stats,
-  .inspect-stats.compact,
   .login-shell {
     grid-template-columns: 100%;
   }
@@ -1625,4 +1658,163 @@ button.chip.clickable-chip:hover {
 .chip.mitre-link:hover,
 .chip.tactic-link:hover {
   text-decoration: underline;
+}
+
+.stats {
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+}
+.stats .stat {
+  min-width: 0;
+  gap: 12px;
+  padding: 16px;
+}
+.stats .stat small {
+  display: block;
+  font-size: 11px;
+  color: #526581;
+}
+@media (min-width: 1041px) and (max-width: 1230px) {
+  .stats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .stats .stat {
+    flex-direction: column;
+    align-items: start;
+  }
+}
+@media (max-width: 550px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats .stat {
+    padding: 12px;
+    gap: 6px;
+    flex-direction: row;
+    align-items: center;
+  }
+  .stats .stat:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .stats .stat:last-child small {
+    display: inline;
+    margin-left: 12px;
+  }
+  header .left:last-child {
+    justify-content: space-between;
+  }
+  .task-table table,
+  .task-table tbody,
+  .task-table tr,
+  .task-table td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+  .task-table thead {
+    display: none;
+  }
+  .task-table .task-card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin: 12px 0;
+    padding: 6px 10px;
+  }
+  .task-table .task-card td {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    padding: 6px 0;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .task-table td::before {
+    content: attr(data-title);
+    color: #506483;
+    font-weight: 600;
+  }
+  .task-edit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-edit input,
+  .task-edit select {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/* Keep keyboard controls in document order while fitting narrow screens. */
+.inspect-stats.compact.task-stats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-bottom: 16px;
+}
+.inspect-stat:not(.card) {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: none;
+  background: #f7f9fd;
+}
+@media (max-width: 850px) {
+  .inspect-stats,
+  .inspect-stats.compact,
+  .inspect-stats.compact.task-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .inspect-stats > :last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .inspect-stat:not(.card) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px;
+  }
+  .inspect-stat:not(.card) strong {
+    font-size: 20px;
+  }
+  .inspect-stat-head {
+    flex-wrap: wrap;
+  }
+  .downloads label {
+    width: 100%;
+    min-width: 0;
+  }
+  .downloads select {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+@media (max-width: 550px) {
+  .app main > header .left:last-child {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+  }
+  .app main > header .left:last-child select {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .app main > header .left:last-child button:not(.plain) {
+    grid-column: 1/-1;
+  }
+}
+
+.analysis-start {
+  height: 0;
+  margin-bottom: -16px;
+  scroll-margin-top: 96px;
+}
+#task-list {
+  scroll-margin-top: 92px;
+}
+@media (max-width: 1040px) {
+  .analysis-start {
+    margin-bottom: -12px;
+    scroll-margin-top: 72px;
+  }
+  #task-list {
+    scroll-margin-top: 12px;
+  }
 }

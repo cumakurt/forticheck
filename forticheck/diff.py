@@ -70,8 +70,12 @@ def policy_device(parser: FortiGateParser) -> Device:
         if nested:
             parser.apply_vdom(name)
         resolver = ObjectResolver()
-        resolver.build_network_objects(parser.get_firewall_addresses(), parser.get_firewall_addrgrps())
-        resolver.build_service_objects(parser.get_firewall_services(), parser.get_firewall_service_groups())
+        resolver.build_network_objects(
+            parser.get_firewall_addresses(), parser.get_firewall_addrgrps()
+        )
+        resolver.build_service_objects(
+            parser.get_firewall_services(), parser.get_firewall_service_groups()
+        )
         normalizer = PolicyNormalizer(resolver)
         rules = normalizer.normalize_policies(raw)
         if len(rules) != len(raw):
@@ -82,30 +86,10 @@ def policy_device(parser: FortiGateParser) -> Device:
 
 
 def _policy_snapshot(p: PolicyRule) -> dict[str, Any]:
-    """Minimal comparable snapshot of a policy (for change detection)."""
+    """Keep every normalized policy field except absolute position."""
+    data = p.model_dump(mode="json", exclude={"sequence"}, exclude_none=True)
     return {
-        "id": p.id,
-        "name": p.name,
-        "schedule": p.schedule,
-        "policy_expiry": p.policy_expiry,
-        "policy_expiry_date": p.policy_expiry_date,
-        "policy_expiry_date_utc": p.policy_expiry_date_utc,
-        "comments": p.comments,
-        "source_addresses_negate": p.source_addresses_negate,
-        "destination_addresses_negate": p.destination_addresses_negate,
-        "security_profiles": p.security_profiles.model_dump(mode="json", exclude_none=True),
-        "source_zones": sorted(p.source_zones),
-        "destination_zones": sorted(p.destination_zones),
-        "source_addresses": sorted(p.source_addresses),
-        "destination_addresses": sorted(p.destination_addresses),
-        "services": sorted(p.services),
-        "resolved_src_cidrs": sorted(p.resolved_src_cidrs),
-        "resolved_dst_cidrs": sorted(p.resolved_dst_cidrs),
-        "resolved_services": sorted(p.resolved_services),
-        "action": p.action.value,
-        "enabled": p.enabled,
-        "nat": p.nat,
-        "log": p.log,
+        field: sorted(value) if isinstance(value, list) else value for field, value in data.items()
     }
 
 

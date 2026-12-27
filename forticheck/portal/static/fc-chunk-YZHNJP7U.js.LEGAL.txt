@@ -1,0 +1,35 @@
+Bundled license information:
+
+lucide-react/dist/esm/shared/src/utils.js:
+lucide-react/dist/esm/defaultAttributes.js:
+lucide-react/dist/esm/Icon.js:
+lucide-react/dist/esm/createLucideIcon.js:
+lucide-react/dist/esm/icons/activity.js:
+lucide-react/dist/esm/icons/arrow-up-right.js:
+lucide-react/dist/esm/icons/chevron-right.js:
+lucide-react/dist/esm/icons/database.js:
+lucide-react/dist/esm/icons/earth.js:
+lucide-react/dist/esm/icons/file-search.js:
+lucide-react/dist/esm/icons/file-up.js:
+lucide-react/dist/esm/icons/history.js:
+lucide-react/dist/esm/icons/key-round.js:
+lucide-react/dist/esm/icons/layout-dashboard.js:
+lucide-react/dist/esm/icons/list-checks.js:
+lucide-react/dist/esm/icons/log-out.js:
+lucide-react/dist/esm/icons/menu.js:
+lucide-react/dist/esm/icons/pencil.js:
+lucide-react/dist/esm/icons/plus.js:
+lucide-react/dist/esm/icons/server.js:
+lucide-react/dist/esm/icons/settings-2.js:
+lucide-react/dist/esm/icons/shield-alert.js:
+lucide-react/dist/esm/icons/shield-check.js:
+lucide-react/dist/esm/icons/timer.js:
+lucide-react/dist/esm/icons/users-round.js:
+lucide-react/dist/esm/icons/x.js:
+lucide-react/dist/esm/lucide-react.js:
+  /**
+   * @license lucide-react v0.545.0 - ISC
+   *
+   * This source code is licensed under the ISC license.
+   * See the LICENSE file in the root directory of this source tree.
+   */

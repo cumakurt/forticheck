@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
+from functools import lru_cache
 
 from netaddr import IPSet
+from netaddr.core import AddrFormatError
 
 from forticheck.models.canonical import PolicyRule
 
@@ -18,11 +20,12 @@ logger = logging.getLogger(__name__)
 
 class PolicyRelation(str, Enum):
     """Relationship between two policies."""
-    SUBSET = "subset"        # A ⊂ B (A is fully covered by B)
-    SUPERSET = "superset"    # A ⊃ B (A fully covers B)
-    EQUAL = "equal"          # A = B
-    OVERLAP = "overlap"      # A ∩ B ≠ ∅ (partial overlap)
-    DISJOINT = "disjoint"    # A ∩ B = ∅ (no overlap)
+
+    SUBSET = "subset"  # A ⊂ B (A is fully covered by B)
+    SUPERSET = "superset"  # A ⊃ B (A fully covers B)
+    EQUAL = "equal"  # A = B
+    OVERLAP = "overlap"  # A ∩ B ≠ ∅ (partial overlap)
+    DISJOINT = "disjoint"  # A ∩ B = ∅ (no overlap)
 
 
 class PolicyLogicEngine:
@@ -37,39 +40,35 @@ class PolicyLogicEngine:
         if not self._zones_overlap(policy_a, policy_b):
             return PolicyRelation.DISJOINT
 
-        # Compare IP sets
-        src_rel = self._compare_cidr_sets(
-            policy_a.resolved_src_cidrs,
-            policy_b.resolved_src_cidrs,
-        )
-        dst_rel = self._compare_cidr_sets(
-            policy_a.resolved_dst_cidrs,
-            policy_b.resolved_dst_cidrs,
-        )
-        svc_rel = self._compare_service_sets(
-            policy_a.resolved_services,
-            policy_b.resolved_services,
-        )
-
-        # If any dimension is disjoint, policies are disjoint
-        if PolicyRelation.DISJOINT in (src_rel, dst_rel, svc_rel):
-            return PolicyRelation.DISJOINT
-
-        # If all dimensions are equal, policies are equal
-        if all(r == PolicyRelation.EQUAL for r in (src_rel, dst_rel, svc_rel)):
-            return PolicyRelation.EQUAL
-
-        # If all dimensions are subset or equal → A ⊂ B
-        if all(r in (PolicyRelation.SUBSET, PolicyRelation.EQUAL)
-               for r in (src_rel, dst_rel, svc_rel)):
-            return PolicyRelation.SUBSET
-
-        # If all dimensions are superset or equal → A ⊃ B
-        if all(r in (PolicyRelation.SUPERSET, PolicyRelation.EQUAL)
-               for r in (src_rel, dst_rel, svc_rel)):
-            return PolicyRelation.SUPERSET
-
-        return PolicyRelation.OVERLAP
+        if set(policy_a.source_zones) != set(policy_b.source_zones) or set(
+            policy_a.destination_zones
+        ) != set(policy_b.destination_zones):
+            return PolicyRelation.OVERLAP
+        if selectors(policy_a) != selectors(policy_b):
+            return PolicyRelation.OVERLAP
+        relations = []
+        for side in ("src", "dst"):
+            left = getattr(policy_a, f"resolved_{side}_cidrs")
+            right = getattr(policy_b, f"resolved_{side}_cidrs")
+            if not left or not right:
+                field = "source_addresses" if side == "src" else "destination_addresses"
+                if left != right or set(getattr(policy_a, field)) != set(getattr(policy_b, field)):
+                    return PolicyRelation.OVERLAP
+            relation = self._compare_cidr_sets(left, right)
+            negated = (
+                policy_a.source_addresses_negate
+                if side == "src"
+                else policy_a.destination_addresses_negate
+            )
+            if negated and relation != PolicyRelation.EQUAL:
+                return PolicyRelation.OVERLAP
+            if relation == PolicyRelation.DISJOINT:
+                return relation
+            relations.append(relation)
+        svc = _transport_relation(policy_a, policy_b)
+        if policy_a.service_negate and svc != PolicyRelation.EQUAL:
+            return PolicyRelation.OVERLAP
+        return _combine([*relations, svc])
 
     def is_shadowed_by(self, candidate: PolicyRule, upper: PolicyRule) -> bool:
         """Check if candidate is shadowed (fully covered) by upper policy.
@@ -91,7 +90,15 @@ class PolicyLogicEngine:
         - There's another rule (above or below) that covers the same traffic
         - Both have the same action
         """
-        if candidate.action != other.action:
+        if (
+            candidate.action != other.action
+            or candidate.log != other.log
+            or candidate.log_mode != other.log_mode
+            or candidate.nat != other.nat
+            or candidate.utm_enabled != other.utm_enabled
+            or candidate.inspection_mode != other.inspection_mode
+            or candidate.security_profiles != other.security_profiles
+        ):
             return False
 
         relation = self.compare(candidate, other)
@@ -125,9 +132,9 @@ class PolicyLogicEngine:
             return PolicyRelation.DISJOINT
 
         try:
-            set_a = IPSet(cidrs_a)
-            set_b = IPSet(cidrs_b)
-        except Exception:
+            set_a = _ipset(tuple(cidrs_a))
+            set_b = _ipset(tuple(cidrs_b))
+        except (ValueError, TypeError, AddrFormatError):
             # Fallback: treat as overlapping if we can't parse
             return PolicyRelation.OVERLAP
 
@@ -144,47 +151,116 @@ class PolicyLogicEngine:
     @staticmethod
     def _compare_service_sets(svcs_a: list[str], svcs_b: list[str]) -> PolicyRelation:
         """Compare two sets of service port ranges."""
-        ports_a = PolicyLogicEngine._expand_ports(svcs_a)
-        ports_b = PolicyLogicEngine._expand_ports(svcs_b)
-
-        if not ports_a and not ports_b:
-            return PolicyRelation.EQUAL
-        if not ports_a or not ports_b:
-            return PolicyRelation.DISJOINT
-
-        if ports_a == ports_b:
-            return PolicyRelation.EQUAL
-        if ports_a.issubset(ports_b):
-            return PolicyRelation.SUBSET
-        if ports_a.issuperset(ports_b):
-            return PolicyRelation.SUPERSET
-        if ports_a & ports_b:
+        try:
+            a, b = _intervals(tuple(svcs_a)), _intervals(tuple(svcs_b))
+        except ValueError:
             return PolicyRelation.OVERLAP
+        if a == b:
+            return PolicyRelation.EQUAL
+        if not a or not b:
+            return PolicyRelation.DISJOINT
+        if _covers(b, a):
+            return PolicyRelation.SUBSET
+        if _covers(a, b):
+            return PolicyRelation.SUPERSET
+        i = j = 0
+        while i < len(a) and j < len(b):
+            if a[i][1] < b[j][0]:
+                i += 1
+            elif b[j][1] < a[i][0]:
+                j += 1
+            else:
+                return PolicyRelation.OVERLAP
         return PolicyRelation.DISJOINT
 
-    @staticmethod
-    def _expand_ports(port_ranges: list[str]) -> set[int]:
-        """Expand port range strings to a set of port numbers.
 
-        For large ranges (>1000 ports), uses a sentinel representation.
-        """
-        ports: set[int] = set()
-        for pr in port_ranges:
-            if not pr:
-                continue
-            if "-" in pr:
-                try:
-                    lo, hi = pr.split("-", 1)
-                    lo_int, hi_int = int(lo), int(hi)
-                    if hi_int - lo_int > 10000:
-                        # "ALL" ports — use sentinel
-                        return set(range(1, 65536))
-                    ports.update(range(lo_int, hi_int + 1))
-                except ValueError:
-                    pass
-            else:
-                try:
-                    ports.add(int(pr))
-                except ValueError:
-                    pass
-        return ports
+Ranges = tuple[tuple[int, int], ...]
+
+
+@lru_cache(maxsize=4096)
+def _ipset(cidrs: tuple[str, ...]) -> IPSet:
+    return IPSet(list(cidrs))
+
+
+@lru_cache(maxsize=4096)
+def _intervals(values: tuple[str, ...]) -> Ranges:
+    ranges = []
+    for value in values:
+        start, _, end = value.partition("-")
+        lo, hi = int(start), int(end or start)
+        if not 0 <= lo <= hi <= 65535:
+            raise ValueError(value)
+        ranges.append((lo, hi))
+    merged: list[tuple[int, int]] = []
+    for lo, hi in sorted(ranges):
+        if merged and merged[-1][1] + 1 >= lo:
+            merged[-1] = (merged[-1][0], max(hi, merged[-1][1]))
+        else:
+            merged.append((lo, hi))
+    return tuple(merged)
+
+
+def _covers(outer: Ranges, inner: Ranges) -> bool:
+    i = 0
+    for lo, hi in inner:
+        while i < len(outer) and outer[i][1] < lo:
+            i += 1
+        if i == len(outer) or outer[i][0] > lo or outer[i][1] < hi:
+            return False
+    return True
+
+
+def _combine(relations: list[PolicyRelation]) -> PolicyRelation:
+    kinds = set(relations) - {PolicyRelation.EQUAL}
+    if not kinds:
+        return PolicyRelation.EQUAL
+    if PolicyRelation.DISJOINT in kinds:
+        return PolicyRelation.DISJOINT
+    return kinds.pop() if len(kinds) == 1 else PolicyRelation.OVERLAP
+
+
+def _transport_relation(a: PolicyRule, b: PolicyRule) -> PolicyRelation:
+    left, right = a.transport_ports, b.transport_ports
+    compare = PolicyLogicEngine._compare_service_sets
+    if not left and not right:
+        if (
+            not a.resolved_services
+            and not b.resolved_services
+            and set(a.services) != set(b.services)
+        ):
+            return PolicyRelation.OVERLAP
+        return compare(a.resolved_services, b.resolved_services)
+    if "*" in left or "*" in right:
+        if "*" in left and "*" in right:
+            return PolicyRelation.EQUAL
+        return PolicyRelation.SUPERSET if "*" in left else PolicyRelation.SUBSET
+    common = left.keys() & right.keys()
+    if not common:
+        return PolicyRelation.DISJOINT
+    relations = [compare(left[k], right[k]) for k in common]
+    if left.keys() - right.keys():
+        relations.append(PolicyRelation.SUPERSET)
+    if right.keys() - left.keys():
+        relations.append(PolicyRelation.SUBSET)
+    if PolicyRelation.DISJOINT in relations and len(common) > 1:
+        return PolicyRelation.OVERLAP
+    return _combine(relations)
+
+
+def selectors(rule: PolicyRule) -> tuple[object, ...]:
+    return (
+        rule.schedule,
+        rule.policy_expiry,
+        rule.policy_expiry_date,
+        rule.policy_expiry_date_utc,
+        rule.source_addresses_negate,
+        rule.destination_addresses_negate,
+        rule.service_negate,
+        frozenset(rule.users),
+        frozenset(rule.groups),
+        frozenset(rule.fsso_groups),
+        rule.internet_service,
+        frozenset(rule.internet_service_names),
+        rule.internet_service_src,
+        frozenset(rule.internet_service_src_names),
+    )

@@ -128,10 +128,7 @@ class FortiGateParser:
                 i = self._parse_block(lines, i, sub_container)
 
                 target = current_edit if current_edit is not None else container
-                if "__edits__" in sub_container:
-                    target[section_name] = sub_container["__edits__"]
-                else:
-                    target[section_name] = sub_container
+                target[section_name] = sub_container.get("__edits__", sub_container)
                 continue
 
             # ---- edit <name/id> ----

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from forticheck.models.canonical import Device, PolicyAction, PolicyRule
+from forticheck.models.canonical import Device, PolicyAction
 from forticheck.models.findings import Finding, FindingCategory, Severity
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,6 @@ class IntentAnalysisEngine:
         findings: list[Finding] = []
 
         restrictive_keywords = ["restrict", "limit", "only", "specific", "minimal"]
-        broad_keywords = ["all", "any", "deny", "block"]
 
         for policy in device.all_policies:
             if policy.action != PolicyAction.ACCEPT or not policy.enabled:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 from typing import Any
 
 from forticheck.models.canonical import Device
@@ -171,7 +172,7 @@ class HardeningAnalyzer:
         }
         return findings, inventory
 
-    def _admins(self, parser, findings, record) -> list[dict[str, Any]]:
+    def _admins(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> list[dict[str, Any]]:
         rows = []
         missing_trust = []
         super_admins = []
@@ -246,7 +247,7 @@ class HardeningAnalyzer:
             )
         return rows
 
-    def _interfaces(self, parser, findings, record) -> list[dict[str, Any]]:
+    def _interfaces(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> list[dict[str, Any]]:
         rows = []
         exposed = []
         insecure = []
@@ -254,7 +255,7 @@ class HardeningAnalyzer:
             allow = [item.lower() for item in _tokens(iface.get("allowaccess"))]
             management = [item for item in allow if item in MANAGEMENT]
             wan = _wan_interface(iface)
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(iface),
                 "ip": _text(iface.get("ip")),
                 "role": _text(iface.get("role")),
@@ -301,7 +302,7 @@ class HardeningAnalyzer:
         )
         return rows
 
-    def _logging(self, parser, findings, record) -> dict[str, Any]:
+    def _logging(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         syslog = _settings(parser, "log syslogd setting")
         faz = _settings(parser, "log fortianalyzer setting")
         cloud = _settings(parser, "log fortiguard setting")
@@ -369,7 +370,7 @@ class HardeningAnalyzer:
             "remote": remote,
         }
 
-    def _snmp(self, parser, findings, record) -> dict[str, Any]:
+    def _snmp(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         sysinfo = _settings(parser, "system snmp sysinfo")
         communities = _rows(parser, "system snmp community")
         users = _rows(parser, "system snmp user")
@@ -423,7 +424,7 @@ class HardeningAnalyzer:
             "unrestricted": unrestricted,
         }
 
-    def _ssl_vpn(self, parser, findings, record) -> dict[str, Any]:
+    def _ssl_vpn(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         settings = _settings(parser, "vpn ssl settings")
         sources = _tokens(settings.get("source-interface"))
         enabled = bool(settings) and (
@@ -481,7 +482,7 @@ class HardeningAnalyzer:
             "portals": [_name(item) for item in portals],
         }
 
-    def _ha(self, parser, record) -> dict[str, Any]:
+    def _ha(self, parser: FortiGateParser, record: Callable[..., None]) -> dict[str, Any]:
         settings = _settings(parser, "system ha")
         mode = _text(settings.get("mode") or "standalone")
         record(
@@ -500,7 +501,7 @@ class HardeningAnalyzer:
             "hbdev": _tokens(settings.get("hbdev")),
         }
 
-    def _edge(self, parser, findings, record) -> dict[str, Any]:
+    def _edge(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         dos = _rows(parser, "firewall DoS-policy", "firewall dos-policy")
         local_in = _rows(parser, "firewall local-in-policy", "firewall local-in-policy6")
         wan = [_name(iface) for iface in parser.get_system_interfaces() if _wan_interface(iface)]
@@ -547,7 +548,7 @@ class HardeningAnalyzer:
             )
         return {"dos_policies": len(dos), "local_in_policies": len(local_in), "wan": wan}
 
-    def _vpn(self, parser, device: Device, findings, record) -> dict[str, Any]:
+    def _vpn(self, parser: FortiGateParser, device: Device, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         weak_dh = []
         aggressive = []
         for tunnel in device.all_vpn_tunnels:
@@ -601,7 +602,7 @@ class HardeningAnalyzer:
             )
         return {"weak_dh": weak_dh, "aggressive": aggressive, "tunnels": len(device.all_vpn_tunnels)}
 
-    def _profiles(self, parser, device: Device, findings, record) -> dict[str, Any]:
+    def _profiles(self, parser: FortiGateParser, device: Device, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         defined = {
             key: [_name(row) for row in _rows(parser, section)]
             for key, section in PROFILE_SECTIONS.items()
@@ -649,7 +650,7 @@ class HardeningAnalyzer:
             )
         weak_ssl = []
         for profile in _rows(parser, "firewall ssl-ssh-profile"):
-            https = profile.get("https") if isinstance(profile.get("https"), dict) else {}
+            https = profile["https"] if isinstance(profile.get("https"), dict) else {}
             status = _text(https.get("status") or profile.get("ssl-inspection") or "").lower()
             if status in {"disable", "certificate-inspection"}:
                 weak_ssl.append(_name(profile))
@@ -678,13 +679,13 @@ class HardeningAnalyzer:
             )
         return {"defined": defined, "assigned": assigned, "missing_ssl": missing_ssl, "weak_ssl": weak_ssl}
 
-    def _vips(self, parser, findings, record) -> list[dict[str, Any]]:
+    def _vips(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> list[dict[str, Any]]:
         rows = []
         risky = []
         for vip in parser.get_vip_objects():
             ports = set(_tokens(vip.get("extport") or vip.get("mappedport")))
             forwarded = _on(vip.get("portforward"), "disable")
-            row = {
+            row: dict[str, Any] = {
                 "name": _name(vip),
                 "extip": _text(vip.get("extip")),
                 "mappedip": _text(vip.get("mappedip")),
@@ -720,7 +721,7 @@ class HardeningAnalyzer:
             )
         return rows
 
-    def _system(self, parser, findings, record) -> dict[str, Any]:
+    def _system(self, parser: FortiGateParser, findings: list[Finding], record: Callable[..., None]) -> dict[str, Any]:
         glob = _settings(parser, "system global")
         auto = _settings(parser, "system autoupdate schedule")
         proto = _text(glob.get("ssl-min-proto-version") or glob.get("ssl-min-proto-ver")).lower()

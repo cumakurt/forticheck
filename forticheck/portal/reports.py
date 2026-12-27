@@ -4,16 +4,22 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
+import sqlite3
 from datetime import date, timedelta
-from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from docx import Document
-from docx.shared import Inches, RGBColor
+from docx.oxml import OxmlElement
+from docx.shared import Inches, Pt, RGBColor
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.drawing.image import Image
-from openpyxl.styles import Font, PatternFill
+from openpyxl.formatting.rule import ColorScale, FormatObject, Rule
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from forticheck.portal import notify
@@ -64,15 +70,20 @@ TR = {
 }
 
 
-def projection(data: dict, lang: str, audience: str):
-    def t(tr, en):
+def projection(
+    data: dict[str, Any], lang: str, audience: str
+) -> tuple[str, str, list[tuple[str, list[str], list[list[Any]]]]]:
+    def t(tr: str, en: str) -> str:
         return tr if lang == "tr" else en
 
-    def term(value):
+    def term(value: str) -> str:
         return TR.get(value, value) if lang == "tr" else value.replace("-", " ").title()
 
-    def pct(value):
-        return f"{value:g}%" if value is not None else "—"
+    def pct(value: float | None) -> str:
+        if value is None:
+            return "—"
+        result = f"{value:g}%"
+        return result.replace(".", ",") if lang == "tr" else result
 
     devices = {d["id"]: d["name"] for d in data["devices"]}
     title = (
@@ -117,8 +128,12 @@ def projection(data: dict, lang: str, audience: str):
                 t("Cihazlar", "Devices"),
                 term("governance"),
                 t("Bekleyen", "Pending"),
+                "Risk",
             ],
-            [[r["month"], r["devices"], pct(r["governance"]), r["pending"]] for r in data["trend"]],
+            [
+                [r["month"], r["devices"], pct(r["governance"]), r["pending"], r.get("risk")]
+                for r in data["trend"]
+            ],
         ),
         (
             t("Kontrol kanıtları", "Control evidence"),
@@ -127,6 +142,104 @@ def projection(data: dict, lang: str, audience: str):
         ),
         (t("Açık işlerin yaşı", "Open task age"), ["0–7", "8–30", "31–90", "91+"], [data["aging"]]),
     ]
+    security = data.get("security") or {}
+    if security.get("risk") is not None:
+        ranked = sorted(
+            data["devices"],
+            key=lambda d: d["latest"].get("risk") if d["latest"].get("risk") is not None else -1,
+            reverse=True,
+        )
+        tables.insert(
+            1,
+            (
+                t("Risk sıralaması", "Risk ranking"),
+                [
+                    device,
+                    "Risk",
+                    "CIS",
+                    t("Bulgu", "Findings"),
+                    t("CVE eşleşmesi", "CVE matches"),
+                    t("Sıkılaştırma", "Hardening"),
+                    t("Ağ", "Network"),
+                    t("Kapsam", "Coverage"),
+                    "VDOM",
+                    t("Ölçüm (UTC)", "Assessed (UTC)"),
+                ],
+                [
+                    [
+                        d["name"],
+                        d["latest"].get("risk"),
+                        pct(d["latest"].get("cis")),
+                        d["latest"].get("findings"),
+                        d["latest"].get("vulnerabilities"),
+                        pct(d["latest"].get("hardening")),
+                        pct(d["latest"].get("network")),
+                        pct(d["latest"].get("coverage")),
+                        d["latest"].get("security_vdom"),
+                        d["latest"].get("security_observed"),
+                    ]
+                    for d in ranked
+                ],
+            ),
+        )
+        tables.append(
+            (
+                t("Filo özeti", "Fleet overview"),
+                [
+                    t("Ort. risk", "Mean risk"),
+                    "CIS",
+                    t("Bulgu", "Findings"),
+                    t("CVE eşleşmesi", "CVE matches"),
+                    t("Benzersiz CVE", "Unique CVEs"),
+                ],
+                [
+                    [
+                        security["risk"],
+                        pct(security["cis"]),
+                        security["findings"],
+                        security["vulnerabilities"],
+                        security.get("unique_cves"),
+                    ]
+                ],
+            )
+        )
+        tables.append(
+            (
+                t("Önem dağılımı", "Severity breakdown"),
+                [
+                    device,
+                    *[
+                        t(tr, en)
+                        for tr, en in zip(
+                            ["Kritik", "Yüksek", "Orta", "Düşük", "Bilgi"],
+                            ["Critical", "High", "Medium", "Low", "Info"],
+                        )
+                    ],
+                ],
+                [
+                    [
+                        d["name"],
+                        *[
+                            (d["latest"].get("severity") or {}).get(k)
+                            for k in ("critical", "high", "medium", "low", "info")
+                        ],
+                    ]
+                    for d in ranked
+                ],
+            )
+        )
+    if audience == "executive":
+        priority = sorted(
+            (r for r in data["tasks"] if not r["closed"]),
+            key=lambda r: (not r["late"], r["due"] or "9999"),
+        )[:10]
+        tables.append(
+            (
+                t("Öncelikli 10 açık iş", "Top 10 open tasks"),
+                [device, t("Kayıt", "Reference"), t("Denetim", "Check"), t("Termin", "Due")],
+                [[devices[r["device"]], r["ref"], term(r["kind"]), r["due"]] for r in priority],
+            )
+        )
     if audience == "technical":
         tables.append(
             (
@@ -163,15 +276,48 @@ def projection(data: dict, lang: str, audience: str):
     return title, note, tables
 
 
-def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
+def render(data: dict[str, Any], lang: str, audience: str, fmt: str) -> bytes:
     title, note, tables = projection(data, lang, audience)
-    theme = data["theme"]
-    heading = f"{theme['title']} · {title} · {data['date']}"
+    heading = f"{data['theme']['title']} · {title} · {data['date']}"
+    return render_tables(heading, note, tables, lang, fmt, data["theme"])
+
+
+def _column_widths(label: str, columns: list[str]) -> list[float]:
+    """Reserve enough space for identifiers and short values alongside long prose."""
+    widths: list[float]
+    if label in {"Bulgular", "Findings"}:
+        widths = [16, 9, 7, 21, 10, 37]
+    elif label in {"Zafiyetler", "Vulnerabilities"}:
+        widths = [12, 8, 6, 5, 9, 12, 13, 23, 12]
+    elif label in {"Kanıtlar", "Evidence"}:
+        widths = [18, 16, 12, 39, 15]
+    elif label == "CIS":
+        widths = [20, 30, 50]
+    elif label in {"Risk sıralaması", "Risk ranking"}:
+        widths = [14, 7, 7, 8, 10, 12, 8, 9, 9, 16]
+    else:
+        widths = [100 / len(columns)] * len(columns)
+    if len(widths) != len(columns):
+        raise ValueError(f"Column count mismatch for {label}")
+    return widths
+
+
+def render_tables(
+    heading: str,
+    note: str,
+    tables: list[tuple[str, list[str], list[list[Any]]]],
+    lang: str,
+    fmt: str,
+    theme: dict[str, Any],
+) -> bytes:
     color = theme["color"][1:]
     image = base64.b64decode(theme["logo"]) if theme["logo"] else None
     out = io.BytesIO()
 
-    def text(value):
+    def text(value: object) -> str:
+        if isinstance(value, float):
+            formatted = f"{value:.1f}"
+            return formatted.replace(".", ",") if lang == "tr" else formatted
         return str(value) if value is not None and value != "" else "—"
 
     if fmt in {"html", "pdf"}:
@@ -183,23 +329,24 @@ def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
                 (Path(__file__).parents[1] / "reporting" / "forticheck.svg").read_bytes()
             ).decode()
         )
-        html = [
-            f'<!doctype html><html lang="{lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{escape(heading)}</title>',
-            "<style>body{font:15px/1.55 system-ui;color:#1a3049;max-width:1130px;margin:4% auto;padding:18px}img{max-width:180px;height:44px}h1,h2{color:#"
-            + color
-            + "}section{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px;border-bottom:1px solid #dce4ef;overflow-wrap:anywhere}th{background:#eef3fc}tr{break-inside:avoid}</style>",
-            f'<img alt="" src="{logo}"><h1>{escape(heading)}</h1><p>{escape(note)}</p>',
-        ]
-        for label, columns, rows in tables:
-            html.append(
-                f"<section><h2>{label}</h2><table><thead><tr>"
-                + "".join(f"<th>{escape(c)}</th>" for c in columns)
-                + "</tr></thead><tbody>"
+        env = Environment(
+            loader=FileSystemLoader(Path(__file__).parents[1] / "reporting" / "templates"),
+            autoescape=select_autoescape(["html"]),
+        )
+        content = (
+            env.get_template("tables.html")
+            .render(
+                lang=lang,
+                heading=heading,
+                note=note,
+                color=color,
+                logo=logo,
+                tables=tables,
+                display=text,
+                widths=_column_widths,
             )
-            for row in rows:
-                html.append("<tr>" + "".join(f"<td>{escape(text(v))}</td>" for v in row) + "</tr>")
-            html.append("</tbody></table></section>")
-        content = ("".join(html) + "</html>").encode()
+            .encode()
+        )
         if fmt == "html":
             return content
         from forticheck.reporting.html_pdf import html_to_pdf
@@ -215,7 +362,7 @@ def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
             return target.read_bytes()
     if fmt == "xlsx":
         book = Workbook()
-        book.remove(book.active)
+        book.remove(book.worksheets[0])
         for label, columns, rows in tables:
             sheet = book.create_sheet(label)
             if image:
@@ -233,7 +380,55 @@ def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
                     if i == 4:
                         cell.font = Font(color="FFFFFF", bold=True)
                         cell.fill = PatternFill("solid", fgColor=color)
-                    sheet.column_dimensions[get_column_letter(j)].width = 27 if j != 2 else 44
+                    if i >= 4:
+                        cell.alignment = Alignment(wrap_text=True, vertical="top")
+                        if i > 4 and i % 2 == 0:
+                            cell.fill = PatternFill("solid", fgColor="F0F5FC")
+                        if isinstance(value, float):
+                            cell.number_format = "0.0"
+            sheet.sheet_view.showGridLines = False
+            for index in (2, 3):
+                sheet.merge_cells(
+                    start_row=index, end_row=index, start_column=1, end_column=len(columns)
+                )
+                sheet.row_dimensions[index].height = 44
+                sheet.cell(index, 1).alignment = Alignment(wrap_text=True, vertical="center")
+            sheet.print_title_rows = "4:4"
+            sheet.sheet_properties.pageSetUpPr.fitToPage = True
+            sheet.page_setup.orientation = "landscape"
+            sheet.page_setup.fitToWidth = 1
+            sheet.page_setup.fitToHeight = 0
+            for j, column in enumerate(columns, 1):
+                col = get_column_letter(j)
+                sheet.column_dimensions[col].width = max(
+                    16, min(64, max([len(column), *[len(text(r[j - 1])) for r in rows[:200]]]) + 4)
+                )
+                if column == "Risk" and rows:
+                    sheet.conditional_formatting.add(
+                        f"{col}5:{col}{len(rows) + 4}",
+                        Rule(
+                            type="colorScale",
+                            colorScale=ColorScale(
+                                cfvo=[
+                                    FormatObject(type="num", val=0),
+                                    FormatObject(type="num", val=100),
+                                ],
+                                color=["DBFAF4", "FFD2D7"],
+                            ),
+                        ),
+                    )
+            if label in {"Risk ranking", "Risk sıralaması", "Severity", "Önem"} and rows:
+                chart = BarChart()
+                chart.title = label
+                chart.legend = None
+                chart.add_data(
+                    Reference(sheet, min_col=2, min_row=4, max_row=min(len(rows) + 4, 14)),
+                    titles_from_data=True,
+                )
+                chart.set_categories(
+                    Reference(sheet, min_col=1, min_row=5, max_row=min(len(rows) + 4, 14))
+                )
+                sheet.add_chart(chart, f"A{6 + len(rows)}")
             sheet.freeze_panes = "A5"
             sheet.auto_filter.ref = f"A4:{get_column_letter(len(columns))}{4 + len(rows)}"
         book.save(out)
@@ -244,50 +439,98 @@ def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
         section.left_margin = section.right_margin = Inches(0.55)
         if image:
             doc.add_picture(io.BytesIO(image), height=Inches(0.48))
+        doc.styles["Normal"].font.size = Pt(9)
+        section.footer.paragraphs[0].text = "FortiCheck    ·    "
+        page = OxmlElement("w:fldSimple")
+        from docx.oxml.ns import qn
+
+        page.set(qn("w:instr"), "PAGE")
+        section.footer.paragraphs[0]._p.append(page)
         doc.add_heading(heading, 0)
         doc.add_paragraph(note)
         for label, columns, rows in tables:
             doc.add_heading(label, 1).runs[0].font.color.rgb = RGBColor.from_string(color)
             table = doc.add_table(rows=0, cols=len(columns))
             table.style = "Light Shading Accent 1"
-            for row in [columns, *rows]:
-                for cell, value in zip(table.add_row().cells, row, strict=True):
+            table.autofit = False
+            for column, width in zip(table.columns, _column_widths(label, columns), strict=True):
+                column.width = Inches(10.5 * width / 100)
+            for n, row in enumerate([columns, *rows]):
+                line = table.add_row()
+                if n == 0:
+                    line._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+                for index, (cell, value) in enumerate(zip(line.cells, row, strict=True)):
                     cell.text = text(value)
+                    if len(columns) >= 8:
+                        for run in cell.paragraphs[0].runs:
+                            run.font.size = Pt(8)
+                    if (
+                        label in {"Risk ranking", "Risk sıralaması"}
+                        and isinstance(value, (int, float))
+                        and index == 1
+                    ):
+                        cell.add_paragraph("▰" * round(value / 10)).runs[
+                            0
+                        ].font.color.rgb = RGBColor.from_string(color)
         doc.save(out)
     else:
         raise ValueError("format")
     return out.getvalue()
 
 
-def run_due(db, today: date) -> int:
-    """Caller holds an immediate transaction so competing workers cannot duplicate a run."""
+def run_due(db: sqlite3.Connection, today: date) -> int:
+    """Use a dedicated connection. Compare-and-swap the due date before delivery."""
     due = db.execute(
         "SELECT * FROM schedules WHERE enabled AND next_run<=? ORDER BY id", (today.isoformat(),)
     ).fetchall()
+    db.commit()
+    count = 0
     for row in due:
-        data = dashboard(db, row["device"], masked=True)
-        content = render(data, row["lang"], row["audience"], row["format"])
-        db.execute(
-            "INSERT INTO artifacts(schedule,created,format,content) VALUES(?,?,?,?)",
-            (row["id"], now(), row["format"], content),
-        )
-        next_run = today + timedelta(days=row["interval_days"])
-        db.execute("UPDATE schedules SET next_run=? WHERE id=?", (next_run.isoformat(), row["id"]))
-        db.execute(
-            """DELETE FROM artifacts WHERE schedule=? AND id NOT IN
-                      (SELECT id FROM artifacts WHERE schedule=? ORDER BY id DESC LIMIT 12)""",
-            (row["id"], row["id"]),
-        )
-        audit(db, "scheduler", "report.created", row["id"])
-        created = now()
-        outcome = notify.deliver(
-            schedule=row["id"],
-            fmt=row["format"],
-            created=created,
-            content=content,
-            lang=row["lang"],
-            audience=row["audience"],
-        )
+        try:
+            with db:
+                db.execute("BEGIN")
+                data = dashboard(db, row["device"], masked=True)
+            content = render(data, row["lang"], row["audience"], row["format"])
+            created = now()
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                current = db.execute("SELECT * FROM schedules WHERE id=?", (row["id"],)).fetchone()
+                if current != row:
+                    continue
+                db.execute(
+                    "UPDATE schedules SET next_run=? WHERE id=?",
+                    ((today + timedelta(days=row["interval_days"])).isoformat(), row["id"]),
+                )
+                artifact = db.execute(
+                    "INSERT INTO artifacts(schedule,created,format,content) VALUES(?,?,?,?)",
+                    (row["id"], created, row["format"], content),
+                ).lastrowid
+                db.execute(
+                    """DELETE FROM artifacts WHERE schedule=? AND id NOT IN
+                    (SELECT id FROM artifacts WHERE schedule=? ORDER BY id DESC LIMIT 12)""",
+                    (row["id"], row["id"]),
+                )
+                audit(db, "scheduler", "report.created", row["id"])
+            count += 1
+        except Exception:  # Isolate failures from third-party renderers per schedule.
+            logging.getLogger(__name__).exception("Schedule %s failed", row["id"])
+            with db:
+                audit(db, "scheduler", "report.failed", row["id"])
+            continue
+        # A failure in another job cannot roll back this delivery.
+        try:
+            outcome = notify.deliver(
+                schedule=row["id"],
+                fmt=row["format"],
+                created=created,
+                content=content,
+                lang=row["lang"],
+                audience=row["audience"],
+            )
+        except Exception:  # The artifact is already committed. Continue other deliveries.
+            logging.getLogger(__name__).exception("Delivery failed")
+            outcome = "failed"
         if outcome != "disabled":
-            audit(db, "scheduler", "report.delivered", f"{row['id']} / {outcome}")
-    return len(due)
+            with db:
+                audit(db, "scheduler", "report.delivered", f"{row['id']} / {artifact} / {outcome}")
+    return count

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 from forticheck.management.inventory import identity
@@ -36,7 +37,7 @@ CHECKS = {
 }
 
 
-def evidence(policy: dict, control: str, observed: str, masked: bool) -> dict:
+def evidence(policy: dict[str, Any], control: str, observed: str, masked: bool) -> dict[str, Any]:
     # Assess the source record first. Redacting a person's name must not remove evidence.
     checks = [code for code in policy.get("checks", []) if code in CHECKS[control]]
     if control == "reviews":
@@ -63,7 +64,7 @@ def evidence(policy: dict, control: str, observed: str, masked: bool) -> dict:
     }
 
 
-def control_view(path, control: str, device: int | None, masked: bool) -> dict[str, Any]:
+def control_view(path: Path, control: str, device: int | None, masked: bool) -> dict[str, Any]:
     mapping = {key: title for title, key in CONTROLS}
     mapping["ownership"] = "FortiCheck"
     if control not in mapping:
@@ -128,11 +129,11 @@ def control_view(path, control: str, device: int | None, masked: bool) -> dict[s
     }
 
 
-def overview(path, device: int | None, masked: bool) -> dict[str, Any]:
+def overview(path: Path, device: int | None, masked: bool) -> dict[str, Any]:
     with connect(path) as db:
         data = dashboard(db, device, masked)
 
-    def summary(title: str, key: str) -> dict:
+    def summary(title: str, key: str) -> dict[str, Any]:
         return {
             "title": title,
             "key": key,

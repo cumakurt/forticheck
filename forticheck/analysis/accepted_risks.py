@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -107,9 +108,9 @@ def finding_matches(finding: Finding, exception: AcceptedRisk) -> bool:
 
 def split_accepted(
     findings: list[Finding], exceptions: list[AcceptedRisk]
-) -> tuple[list[Finding], list[dict]]:
+) -> tuple[list[Finding], list[dict[str, Any]]]:
     remaining: list[Finding] = []
-    accepted: list[dict] = []
+    accepted: list[dict[str, Any]] = []
     for finding in findings:
         matched = next((item for item in exceptions if finding_matches(finding, item)), None)
         if matched is None:

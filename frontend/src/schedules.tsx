@@ -40,7 +40,9 @@ export function SchedulesPage({
       onSaved();
       onError(t("Zamanlama oluşturuldu.", "Schedule created."));
     } catch (error) {
-      onError(errors[(error as Error).message] || t("Zamanlama oluşturulamadı.", "Could not create schedule."));
+      onError(
+        errors[(error as Error).message] || t("Zamanlama oluşturulamadı.", "Could not create schedule."),
+      );
     } finally {
       setBusy(false);
     }
@@ -71,11 +73,9 @@ export function SchedulesPage({
   async function runDue() {
     setBusy(true);
     try {
-      const result = await api("schedules/run-due", "POST", {});
+      const result = await api<{ count: number }>("schedules/run-due", "POST", {});
       onSaved();
-      onError(
-        t(`${result.count} rapor üretildi.`, `${result.count} report(s) generated.`),
-      );
+      onError(t(`${result.count} rapor üretildi.`, `${result.count} report(s) generated.`));
     } catch (error) {
       onError(errors[(error as Error).message] || t("Çalıştırılamadı", "Could not run"));
     } finally {
@@ -199,7 +199,9 @@ export function SchedulesPage({
                   <td>{item.id}</td>
                   <td>{item.device_name || t("Tüm cihazlar", "All devices")}</td>
                   <td>{item.next_run} UTC</td>
-                  <td>{item.interval_days} {t("gün", "days")}</td>
+                  <td>
+                    {item.interval_days} {t("gün", "days")}
+                  </td>
                   <td>{item.format.toUpperCase()}</td>
                   <td>
                     {(item.lang || "tr").toUpperCase()} / {item.audience || "executive"}
@@ -239,12 +241,12 @@ export function SchedulesPage({
               </tr>
             </thead>
             <tbody>
-              {!data.files.length && (
+              {!data.files?.length && (
                 <tr>
                   <td colSpan={5}>{t("Henüz dosya yok.", "No files yet.")}</td>
                 </tr>
               )}
-              {data.files.map((file) => (
+              {data.files?.map((file) => (
                 <tr key={file.id}>
                   <td>{file.id}</td>
                   <td>
@@ -258,9 +260,11 @@ export function SchedulesPage({
                       type="button"
                       className="plain"
                       onClick={() =>
-                        downloadUrl("files/" + file.id, `FortiCheck-${file.schedule}-${file.id}.${file.format}`).catch(
-                          (error) =>
-                            onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
+                        downloadUrl(
+                          "files/" + file.id,
+                          `FortiCheck-${file.schedule}-${file.id}.${file.format}`,
+                        ).catch((error) =>
+                          onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
                         )
                       }
                     >

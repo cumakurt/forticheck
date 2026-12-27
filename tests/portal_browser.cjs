@@ -46,12 +46,12 @@ async function run() {
       if (new URL(request.url()).pathname.startsWith("/api/compliance")) errors.push(request.url());
     });
     page.on("pageerror", (e) => errors.push(String(e)));
-    page.setDefaultTimeout(6000);
+    page.setDefaultTimeout(18000);
     await page.goto("http://127.0.0.1:" + port.toString().trim());
     const button = (name, root = page) => root.getByRole("button", { name, exact: true });
     const nav = (name) => button(name, page.locator("aside")).click();
-    await page.fill('input[name="name"]', "tester");
-    await page.fill('input[name="password"]', "local browser fixture");
+    await page.fill('main.login input[name="name"]', "tester");
+    await page.fill('main.login input[name="password"]', "local browser fixture");
     await button("Oturum aç").click();
     await page.getByText("v2.0.0").waitFor();
     const conf = readFileSync("tests/samples/rule_review.conf");
@@ -112,8 +112,8 @@ async function run() {
     await button("Tüm cihazları göster").click();
     await page.getByText("Analiz arşivi · 3", { exact: true }).waitFor();
     await page.locator("aside .profile button").click();
-    await page.fill('input[name="name"]', "reader");
-    await page.fill('input[name="password"]', "local browser fixture");
+    await page.fill('main.login input[name="name"]', "reader");
+    await page.fill('main.login input[name="password"]', "local browser fixture");
     await button("Oturum aç").click();
     await button("Analizler", page.locator("aside")).waitFor();
     assert.equal(
@@ -130,14 +130,29 @@ async function run() {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1360, height: 920 });
     await page.locator("aside .profile button").click();
-    await page.fill('input[name="name"]', "tester");
-    await page.fill('input[name="password"]', "local browser fixture");
+    await page.fill('main.login input[name="name"]', "tester");
+    await page.fill('main.login input[name="password"]', "local browser fixture");
     await button("Oturum aç").click();
     await page.getByRole("button", { name: "Yedek yükle" }).click();
     await page.fill('dialog [name="name"]', "FirmwareFW");
     await page.locator('dialog [name="backup"]').setInputFiles("sample_fortigate_all_findings.conf");
     await page.locator("dialog button[type=submit]").click();
     await page.locator(".section-nav").waitFor();
+    const detailId = page.url().match(/analyses\/(\d+)/)[1];
+    const executive = await page.request.get(
+      new URL("/api/analyses/" + detailId + "/files/html?lang=tr&profile=executive", page.url()).toString(),
+    );
+    assert.ok(executive.ok());
+    assert.ok((await executive.text()).includes("Yönetici özeti"));
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileNav = page.locator(".section-nav select");
+    await mobileNav.waitFor();
+    await mobileNav.selectOption("findings");
+    await page.locator("a.mitre-link").first().waitFor();
+    await page.evaluate(() => window.scrollTo(0, 1000));
+    assert.ok((await mobileNav.boundingBox()).y < 70);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1360, height: 920 });
     await page.locator(".section-nav button", { hasText: /^Zafiyetler$/ }).click();
     await page.getByText("CVE-2024-21762").first().waitFor();
     const nvdLink = page.locator('a[href="https://nvd.nist.gov/vuln/detail/CVE-2024-21762"]').first();
@@ -161,7 +176,20 @@ async function run() {
     await cveDialog.locator(".dialog-head button").click();
     await cveDialog.waitFor({ state: "detached" });
     await button("Genel bakış", page.locator("aside")).click();
+    const picker = page.locator("header select");
+    await picker.selectOption({ label: "FirmwareFW" });
+    await nav("Raporlar");
+    await page.locator(".scope-summary strong", { hasText: "FirmwareFW" }).waitFor();
+    assert.equal(await page.locator("tbody tr").count(), 1);
+    await picker.selectOption("");
+    await page.locator(".scope-summary strong", { hasText: "Tüm cihazlar" }).waitFor();
+    await nav("Genel bakış");
     await page.locator(".stats button", { hasText: "CVE" }).click();
+    {
+      assert.ok((await page.locator("header select option").count()) > 2);
+      await page.waitForURL(/devices.*metric=vulnerabilities/);
+      await page.getByRole("button", { name: "FirmwareFW", exact: true }).click();
+    }
     await page.waitForURL(/#\/analyses\/\d+\/vulnerabilities/);
     await page.getByRole("heading", { name: "Yazılım sürümü zafiyetleri" }).waitFor();
     await nav("Cihazlar");

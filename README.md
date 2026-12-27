@@ -87,6 +87,13 @@ forticheck analyze -c tests/samples/rule_review.conf -f both -o review.html
 - Every signed-in user can change their own password and optionally enroll an RFC 6238 TOTP authenticator from the top bar. Administrators can revoke other active sessions from **Users**, and export or restore a consistent SQLite snapshot under **Data management**. Schema changes are tracked in `schema_meta`; restore validates the uploaded database before replacing portal data. When Chromium is unavailable, uploads and diffs still succeed with HTML and JSON outputs and mark PDF as unavailable instead of failing the whole run.
 - `GET /api/health` is unauthenticated for local health checks and reports application version, scheduler state and database reachability. The Docker Compose health check uses this endpoint.
 
+**Measurements and report scope**
+
+- **Reports** uses the device or fleet selected in the top bar. Risk and CIS are averages across devices with a measurement. Finding and CVE match counts are sums. Unique CVEs require identifiers in all relevant observations.
+- Open an **Analyses** record to choose the original files, executive summary or technical report. HTML, PDF, Excel and Word share one table projection for each generated profile. Headings and interface terms follow the selected language. Stored finding text, JSON and original archived files are preserved.
+- A severity filter limits visible findings. Scores cover the full assessment. Change tracking skips incompatible scopes and filtered legacy exports without a complete finding index. Management imports retain the last security scores and their measurement time.
+- Optional encrypted retention includes baseline, HA peer and external certificate files. Reruns require the original key file. Restore validates a temporary copy first and keeps one server-side recovery snapshot of the current database as `portal.sqlite.previous`. Back up the separate history database and key file independently. Reset also removes the recovery snapshot.
+
 **Control mappings**
 
 The reporting API associates documentation coverage with [ISO 27001 A.8.9](https://www.isms.online/iso-27001/annex-a-2022/8-9-configuration-management-2022/), governance coverage with [NIST CSF PR.PS-01](https://nvlpubs.nist.gov/nistpubs/IR/2025/NIST.IR.8183r2.ipd.pdf#page=52), and recorded approvals and current review dates with [PCI DSS 1.2.2 and 1.2.7](https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf#page=9). New reports check whether the [last review](https://listings.pcisecuritystandards.org/documents/PCI-DSS-v4-0-SAQ-A-EP.pdf#page=17) was within six calendar months at upload and the next review was scheduled and not overdue. Earlier intervals are unverified. Ownership is an additional internal control. Rates use each device’s last upload. Closing tasks or granting exceptions does not change evidence. These indicators do not certify compliance.
@@ -95,7 +102,9 @@ The reporting API associates documentation coverage with [ISO 27001 A.8.9](https
 
 See `/openapi.json`. Include `X-FortiCheck: 1` on write requests. Send `name` and `password` as JSON to `POST /api/login` and reuse the returned session cookie.
 
-- `GET /api/dashboard` returns portal data.
+- `GET /api/dashboard?compact=true` returns summaries without task rows. Use `view=accounts` or `view=schedules` for admin pages. Omitting parameters retains the full response.
+- `GET /api/tasks?offset=0&limit=50` accepts `device`, `status`, `late` and `q` filters. The maximum page size is 500.
+- `GET /api/analyses/{id}/files/{fmt}?lang=en&profile=technical` exports a stored assessment. Profiles are `archive`, `technical` and `executive`.
 - `POST /api/import` takes multipart fields `name`, `backup` (up to 8 MB) and optional `metadata_file` (up to 512 kB), `zones_trust`, `rules`, `baseline`, `peers`, `certificates`, `min_severity`, `checksum`, `targets`, `exceptions`, `targets_text`, `only_target`, `vdom`, `all_vdoms` and `retain_backup`.
 - `GET /api/analyses` lists analyze, manage and diff reports. Use `?device=1` to filter by exact device ID. `GET /api/analyses/{id}` returns the stored JSON for in-portal review. `POST /api/analyses/analyze`, `/manage`, `/diff`, `/import` and `/rules` run the same pipelines as the CLI. Analyze downloads also include generated `xlsx` and `docx`; `GET /api/analyses/{id}/bundle` returns a ZIP of available formats. `POST /api/analyses/{id}/what-if` accepts one or more `policy_id` fields and `/rerun` need a retained backup. `DELETE /api/analyses/{id}` removes one analysis. `DELETE /api/devices/{id}` removes a device, its observations, tasks, schedules and analyses. `DELETE /api/schedules/{id}` cancels one schedule and removes its generated files.
 - `GET /api/compliance/{control}` returns policy evidence for `documentation`, `governance`, `approval`, `ownership` or `reviews`.

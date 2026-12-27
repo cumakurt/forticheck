@@ -1,6 +1,7 @@
 """Models package."""
 
 from forticheck.models.canonical import (
+    VDOM,
     Device,
     DeviceVendor,
     HAMode,
@@ -17,7 +18,6 @@ from forticheck.models.canonical import (
     ServiceObject,
     ServiceObjectType,
     ServiceSensitivity,
-    VDOM,
     Zone,
 )
 from forticheck.models.findings import (
@@ -31,15 +31,29 @@ from forticheck.models.findings import (
 )
 
 __all__ = [
-    "Device", "DeviceVendor", "HAMode",
-    "Interface", "InterfaceStatus", "InterfaceType",
-    "NetworkObject", "NetworkObjectType",
-    "PolicyAction", "PolicyRule",
-    "Route", "RouteType",
+    "VDOM",
+    "AnalysisResult",
+    "AttackPath",
+    "AttackPathHop",
+    "Device",
+    "DeviceVendor",
+    "Finding",
+    "FindingCategory",
+    "HAMode",
+    "Interface",
+    "InterfaceStatus",
+    "InterfaceType",
+    "NetworkObject",
+    "NetworkObjectType",
+    "PolicyAction",
+    "PolicyRule",
+    "RiskScoreBreakdown",
+    "Route",
+    "RouteType",
     "SecurityProfiles",
-    "ServiceObject", "ServiceObjectType", "ServiceSensitivity",
-    "VDOM", "Zone",
-    "AnalysisResult", "AttackPath", "AttackPathHop",
-    "Finding", "FindingCategory",
-    "RiskScoreBreakdown", "Severity",
+    "ServiceObject",
+    "ServiceObjectType",
+    "ServiceSensitivity",
+    "Severity",
+    "Zone",
 ]

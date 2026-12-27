@@ -9,16 +9,17 @@ import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 import yaml
-from fastapi import File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile, params
 from pydantic import ValidationError
 
 from forticheck.analysis.accepted_risks import DEFAULT_EXCEPTION_FILES, load_exceptions
 from forticheck.analysis.targets import load_targets
+from forticheck.diff import ConfigDiffResult
 from forticheck.management.controls import Register, validate_register
-from forticheck.management.inventory import inspect_backup
+from forticheck.management.inventory import identity, inspect_backup
 from forticheck.management.report import Options
 from forticheck.models.findings import Severity
 from forticheck.portal import archive
@@ -30,6 +31,7 @@ from forticheck.portal.legacy import import_files
 from forticheck.portal.reports import run_due
 from forticheck.portal.store import audit, connect, ingest, now, observation
 from forticheck.runner import (
+    Assessment,
     assess_backup,
     assessment_summary,
     compare_backups,
@@ -59,7 +61,7 @@ import_reports_files = File()
 whatif_policy = Form(...)
 
 
-def read_upload(item, limit=8_000_000):
+def read_upload(item: UploadFile | None, limit: int = 8_000_000) -> bytes:
     if not item or not item.filename:
         raise HTTPException(422, "missing")
     raw = item.file.read(limit + 1)
@@ -70,7 +72,7 @@ def read_upload(item, limit=8_000_000):
     return raw
 
 
-def read_register(item):
+def read_register(item: UploadFile | None) -> Register:
     if not item or not item.filename:
         return Register()
     try:
@@ -86,11 +88,11 @@ def read_register(item):
         raise ValueError("incomplete") from exc
 
 
-def compare_files(before, after, vdom=""):
+def compare_files(before: UploadFile, after: UploadFile, vdom: str = "") -> ConfigDiffResult:
     return compare_backups(read_upload(before), read_upload(after), strict=True, vdom=vdom or None)
 
 
-def stage_files(root: Path, files, prefix: str) -> tuple[Path, ...]:
+def stage_files(root: Path, files: list[UploadFile] | None, prefix: str) -> tuple[Path, ...]:
     sources = []
     for index, item in enumerate(files or []):
         if item and item.filename:
@@ -100,7 +102,9 @@ def stage_files(root: Path, files, prefix: str) -> tuple[Path, ...]:
     return tuple(sources)
 
 
-def optional_file(root: Path, item, name: str, limit=512000) -> Path | None:
+def optional_file(
+    root: Path, item: UploadFile | None, name: str, limit: int = 512000
+) -> Path | None:
     if not item or not item.filename:
         return None
     target = root / name
@@ -116,27 +120,27 @@ def check_checksum(checksum: str) -> str | None:
 
 def assess_upload(
     root: Path,
-    backup,
-    metadata_file,
+    backup: UploadFile,
+    metadata_file: UploadFile | None,
     *,
-    baseline=None,
-    peers=None,
-    certificates=None,
-    checksum="",
-    zones_trust=None,
-    rules=None,
-    min_severity="",
-    standalone=False,
-    targets=None,
-    targets_text="",
-    only_target=False,
-    exceptions=None,
-    vdom="",
-    all_vdoms=False,
-    history=None,
-    device_key="",
-    discover_from=None,
-):
+    baseline: UploadFile | None = None,
+    peers: list[UploadFile] | None = None,
+    certificates: list[UploadFile] | None = None,
+    checksum: str = "",
+    zones_trust: UploadFile | None = None,
+    rules: UploadFile | None = None,
+    min_severity: str = "",
+    standalone: bool = False,
+    targets: UploadFile | None = None,
+    targets_text: str = "",
+    only_target: bool = False,
+    exceptions: UploadFile | None = None,
+    vdom: str = "",
+    all_vdoms: bool = False,
+    history: Path | None = None,
+    device_key: str = "",
+    discover_from: Path | None = None,
+) -> Assessment:
     payload = read_upload(backup)
     inventory = inspect_backup(payload)
     if inventory.errors or not any(count["tables"] for count in inventory.counts.values()):
@@ -170,11 +174,12 @@ def assess_upload(
     identity = device_key or inventory.hostname or None
     options = Options(
         expected_sha256=check_checksum(checksum),
-        baseline=next(iter(stage_files(root, [baseline], "baseline")), None),
+        baseline=next(iter(stage_files(root, [baseline] if baseline else [], "baseline")), None),
         ha_peer=stage_files(root, peers, "peer"),
         certificate=stage_files(root, certificates, "certificate"),
         history=Path(history) if history and identity else None,
         device_key=identity,
+        defer_history=True,
     )
     assessment = assess_backup(
         payload,
@@ -182,6 +187,7 @@ def assess_upload(
         options,
         datetime.now(UTC).date(),
         standalone=standalone,
+        inventory=inventory,
         trust_overrides=trust_overrides,
         rules=rules_path,
         min_severity=min_severity or None,
@@ -196,7 +202,14 @@ def assess_upload(
     return assessment
 
 
-def archive_assessment(path, actor, assessment, name, origin="web", retain=False):
+def archive_assessment(
+    path: Path,
+    actor: str,
+    assessment: Assessment,
+    name: str,
+    origin: str = "web",
+    retain: bool = False,
+) -> int:
     device = name.strip() or assessment.management["device"]
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -210,80 +223,143 @@ def archive_assessment(path, actor, assessment, name, origin="web", retain=False
             files.pop("pdf", None)
             if not files or not all(item.is_file() for item in files.values()):
                 raise HTTPException(422, "pdf") from exc
-        key = archive.save(
-            path,
-            actor,
-            kind="manage" if assessment.standalone else "analyze",
-            origin=origin,
-            device=device,
-            summary=assessment_summary(assessment),
-            outputs=files,
-        )
-    metrics, actions = observation(assessment.management, datetime.now(UTC).date())
-    metrics["report_id"] = key
-    metrics["assessment_date"] = assessment.management["observed"]
-    with connect(path, write=True) as db:
-        if assessment.standalone:
-            device_row = db.execute("SELECT id FROM devices WHERE name=?", (device,)).fetchone()
-            if device_row:
-                previous = db.execute(
-                    """SELECT metrics FROM observations WHERE device=?
-                       ORDER BY observed DESC, id DESC LIMIT 1""",
-                    (device_row[0],),
-                ).fetchone()
-                if previous:
-                    stored = json.loads(previous["metrics"])
-                    for field in ("risk", "cis", "findings"):
-                        if metrics.get(field) is None and stored.get(field) is not None:
-                            metrics[field] = stored[field]
-                metrics["pending"] = (
-                    metrics.get("pending", 0)
-                    + db.execute(
-                        """SELECT count(*) FROM tasks WHERE device=? AND ref LIKE 'finding/%'
-                       AND status IN ('open','progress')""",
-                        (device_row[0],),
-                    ).fetchone()[0]
-                )
-        ingest(
-            db,
-            actor,
-            device,
-            metrics,
-            actions,
-            now(),
-            keep_findings=assessment.standalone,
-        )
-    if retain and assessment.raw:
-        from forticheck.portal.vault import store_backup
+        metrics, actions = observation(assessment.management, datetime.now(UTC).date())
+        packed = archive.pack(files)
+        with connect(path, write=True) as db:
+            if assessment.pending:
+                assessment.pending.commit(db, assessment.management["history"])
+            observed = now()
+            key = archive.save(
+                path,
+                actor,
+                kind="manage" if assessment.standalone else "analyze",
+                origin=origin,
+                device=device,
+                summary=assessment_summary(assessment)
+                | (
+                    {"_finding_index": [f.id for f in assessment.result.findings]}
+                    if assessment.minimum
+                    else {}
+                ),
+                outputs=packed,
+                observed=observed,
+                connection=db,
+            )
+            metrics["report_id"] = key
+            metrics["assessment_date"] = assessment.management["observed"]
+            if not assessment.standalone:
+                from collections import Counter
 
-        store_backup(path, actor, device, key, assessment.raw)
+                counts = Counter(f.severity.value for f in assessment.result.findings)
+                metrics.update(
+                    security_report_id=key,
+                    security_observed=observed,
+                    security_vdom=assessment.result.analysis_scope.get("vdom") or "root",
+                    only_target=bool(assessment.result.analysis_scope.get("only_target")),
+                    severity={level: counts[level] for level in SEVERITIES},
+                    cve_ids=[
+                        r["cve"]
+                        for r in (assessment.result.vulnerability_audit or {}).get("matches", [])
+                    ],
+                )
+            if assessment.standalone:
+                device_row = db.execute("SELECT id FROM devices WHERE name=?", (device,)).fetchone()
+                if device_row:
+                    previous = db.execute(
+                        """SELECT metrics FROM observations WHERE device=?
+                           ORDER BY observed DESC, id DESC LIMIT 1""",
+                        (device_row[0],),
+                    ).fetchone()
+                    if previous:
+                        stored = json.loads(previous["metrics"])
+                        for field in (
+                            "risk",
+                            "cis",
+                            "findings",
+                            "coverage",
+                            "hardening",
+                            "network",
+                            "nat",
+                            "secrets",
+                            "vulnerabilities",
+                            "security_report_id",
+                            "security_observed",
+                            "security_vdom",
+                            "only_target",
+                            "cve_ids",
+                            "severity",
+                        ):
+                            if metrics.get(field) is None and stored.get(field) is not None:
+                                metrics[field] = stored[field]
+                    metrics["pending"] = (
+                        metrics.get("pending", 0)
+                        + db.execute(
+                            """SELECT count(*) FROM tasks WHERE device=? AND ref LIKE 'finding/%'
+                           AND status IN ('open','progress')""",
+                            (device_row[0],),
+                        ).fetchone()[0]
+                    )
+            ingest(
+                db,
+                actor,
+                device,
+                metrics,
+                actions,
+                observed,
+                keep_findings=assessment.standalone,
+                domains={identity(d["name"]) for d in assessment.management["domains"]}
+                | {"external"},
+                finding_scope=identity(assessment.result.analysis_scope.get("task_scope", "")),
+            )
+            if retain and assessment.raw:
+                from forticheck.portal.vault import store_backup
+
+                store_backup(
+                    path,
+                    actor,
+                    device,
+                    key,
+                    assessment.raw,
+                    connection=db,
+                    evidence=assessment.evidence,
+                )
     return key
 
 
-def routes(app, path, signed_in, operator, administrator):
+def routes(
+    app: FastAPI,
+    path: Path,
+    signed_in: params.Depends,
+    operator: params.Depends,
+    administrator: params.Depends,
+) -> None:
     @app.get("/api/analyses")
     def index(
+        u: Annotated[dict[str, Any], signed_in],
         page: int = Query(1, ge=1, le=10000000),
         q: str = Query("", max_length=100),
         kind: Literal["", "manage", "analyze", "diff"] = "",
         archived: bool = False,
         device: int | None = Query(None, ge=1),
-        u=signed_in,
-    ):
+    ) -> dict[str, Any]:
         with connect(path) as db:
             return archive.listing(
                 db, page, q.strip(), kind, archived, u["role"] == "viewer", device=device
             )
 
     @app.get("/api/compliance")
-    def compliance(device: int | None = None, u=signed_in):
+    def compliance(
+        u: Annotated[dict[str, Any], signed_in], device: int | None = None
+    ) -> dict[str, Any]:
         try:
             return compliance_overview(path, device, u["role"] == "viewer")
         except ValueError as exc:
             raise HTTPException(404, "missing_device") from exc
 
     @app.get("/api/compliance/{control}")
-    def compliance_detail(control: str, device: int | None = None, u=signed_in):
+    def compliance_detail(
+        u: Annotated[dict[str, Any], signed_in], control: str, device: int | None = None
+    ) -> dict[str, Any]:
         try:
             return control_view(path, control, device, u["role"] == "viewer")
         except KeyError as exc:
@@ -292,49 +368,53 @@ def routes(app, path, signed_in, operator, administrator):
             raise HTTPException(404, "missing_device") from exc
 
     @app.get("/api/analyses/{key}")
-    def detail(key: int, u=signed_in):
+    def detail(u: Annotated[dict[str, Any], signed_in], key: int) -> dict[str, Any]:
         record = analysis_detail(path, key, u["role"] == "viewer")
         if record is None:
             raise HTTPException(404, "missing")
         return record
 
     @app.get("/api/analyses/{key}/files/{fmt}")
-    def file(key: int, fmt: Literal["html", "json", "pdf", "xlsx", "docx", "conf"], u=operator):
+    def file(
+        u: Annotated[dict[str, Any], operator],
+        key: int,
+        fmt: Literal["html", "json", "pdf", "xlsx", "docx", "conf"],
+        lang: Literal["tr", "en"] = "en",
+        profile: Literal["archive", "executive", "technical"] = "archive",
+    ) -> Response:
+        generated = fmt in {"xlsx", "docx"} or (fmt in {"html", "pdf"} and profile != "archive")
+        source = "json" if generated or fmt == "conf" else fmt
         with connect(path) as db:
-            report = db.execute("SELECT device FROM reports WHERE id=?", (key,)).fetchone()
             row = db.execute(
-                "SELECT content FROM report_files WHERE report=? AND format=?", (key, fmt)
+                """SELECT device,kind,content FROM reports JOIN report_files ON report=id
+                WHERE id=? AND format=?""",
+                (key, source),
             ).fetchone()
-            raw_json = db.execute(
-                "SELECT content FROM report_files WHERE report=? AND format='json'", (key,)
-            ).fetchone()
-        if report is None:
+            if generated:
+                theme = dict(db.execute("SELECT * FROM theme WHERE id=1").fetchone())
+        if row is None or (generated and row["kind"] == "diff"):
             raise HTTPException(404, "missing")
+        content = zlib.decompress(row["content"])
         filename = f"FortiCheck-{key}.{fmt}"
-        if fmt in {"xlsx", "docx", "conf"}:
-            if raw_json is None:
-                raise HTTPException(404, "missing")
-            payload = json.loads(zlib.decompress(raw_json[0]))
-            if fmt == "conf":
-                script = payload.get("remediation_script") or ""
-                if not script.strip():
-                    raise HTTPException(404, "missing")
-                content = script.encode("utf-8")
-                filename = f"FortiCheck-{key}_remediation.conf"
-            else:
-                from forticheck.portal.analysis_export import analysis_docx, analysis_xlsx
+        if generated:
+            from forticheck.portal.analysis_export import export_analysis
 
-                content = (
-                    analysis_xlsx(payload, report[0])
-                    if fmt == "xlsx"
-                    else analysis_docx(payload, report[0])
+            try:
+                content = export_analysis(
+                    json.loads(content), row["device"], fmt, lang, profile, theme
                 )
-        else:
-            if row is None:
+            except ValueError as exc:
+                if str(exc) != "pdf":
+                    raise
+                raise HTTPException(422, "pdf") from exc
+        elif fmt == "conf":
+            script = json.loads(content).get("remediation_script") or ""
+            if not script.strip():
                 raise HTTPException(404, "missing")
-            content = zlib.decompress(row[0])
+            content = script.encode("utf-8")
+            filename = f"FortiCheck-{key}_remediation.conf"
         with connect(path, write=True) as db:
-            audit(db, u["name"], "report.download", f"{key}/{fmt}")
+            audit(db, u["name"], "report.download", f"{key}/{fmt}/{profile}/{lang}")
         return Response(
             content,
             media_type="application/octet-stream",
@@ -342,7 +422,7 @@ def routes(app, path, signed_in, operator, administrator):
         )
 
     @app.get("/api/analyses/{key}/bundle")
-    def bundle(key: int, u=operator):
+    def bundle(u: Annotated[dict[str, Any], operator], key: int) -> Response:
         with connect(path) as db:
             report = db.execute("SELECT device,kind FROM reports WHERE id=?", (key,)).fetchone()
             rows = db.execute(
@@ -352,22 +432,15 @@ def routes(app, path, signed_in, operator, administrator):
             raise HTTPException(404, "missing")
         stored = {row["format"]: zlib.decompress(row["content"]) for row in rows}
         files: dict[str, bytes] = dict(stored)
-        if "json" in stored and report["kind"] == "analyze":
-            from forticheck.portal.analysis_export import analysis_docx, analysis_xlsx
-
-            payload = json.loads(stored["json"])
-            files["xlsx"] = analysis_xlsx(payload, report["device"])
-            files["docx"] = analysis_docx(payload, report["device"])
-        elif "json" in stored and report["kind"] == "manage":
-            payload = json.loads(stored["json"])
-            management = payload.get("management") or payload
-            if isinstance(management, dict) and management.get("standalone"):
-                from forticheck.portal.analysis_export import analysis_docx, analysis_xlsx
-
-                files["xlsx"] = analysis_xlsx(management, report["device"])
-                files["docx"] = analysis_docx(management, report["device"])
         if "json" in stored:
             payload = json.loads(stored["json"])
+            if report["kind"] in {"analyze", "manage"}:
+                from forticheck.portal.analysis_export import export_analysis
+
+                with connect(path) as db:
+                    theme = dict(db.execute("SELECT * FROM theme WHERE id=1").fetchone())
+                for fmt in ("xlsx", "docx"):
+                    files[fmt] = export_analysis(payload, report["device"], fmt, theme=theme)
             script = payload.get("remediation_script") if isinstance(payload, dict) else None
             if not script and isinstance(payload, dict):
                 script = (payload.get("management") or {}).get("remediation_script")
@@ -386,7 +459,7 @@ def routes(app, path, signed_in, operator, administrator):
         )
 
     @app.delete("/api/analyses/{key}")
-    def drop(key: int, u=operator):
+    def drop(u: Annotated[dict[str, Any], operator], key: int) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if not archive.remove(db, key):
                 raise HTTPException(404, "missing")
@@ -394,7 +467,9 @@ def routes(app, path, signed_in, operator, administrator):
         return {"ok": True}
 
     @app.post("/api/analyses/{key}/archive")
-    def move(key: int, archived: bool, u=administrator):
+    def move(
+        u: Annotated[dict[str, Any], administrator], key: int, archived: bool
+    ) -> dict[str, Any]:
         with connect(path, write=True) as db:
             if not db.execute("UPDATE reports SET archived=? WHERE id=?", (archived, key)).rowcount:
                 raise HTTPException(404, "missing")
@@ -402,19 +477,19 @@ def routes(app, path, signed_in, operator, administrator):
         return {"ok": True}
 
     @app.post("/api/schedules/run-due")
-    def run_schedules(u=administrator):
-        with connect(path, write=True) as db:
+    def run_schedules(u: Annotated[dict[str, Any], administrator]) -> dict[str, Any]:
+        with connect(path) as db:
             count = run_due(db, datetime.now(UTC).date())
             audit(db, u["name"], "schedule.run_due", count)
         return {"count": count}
 
     @app.post("/api/analyses/diff")
     def diff(
+        u: Annotated[dict[str, Any], operator],
         before: UploadFile = before_backup,
         after: UploadFile = after_backup,
         vdom: str = Form(""),
-        u=operator,
-    ):
+    ) -> dict[str, Any]:
         try:
             result = compare_files(before, after, vdom)
         except (ValueError, RecursionError, UnicodeDecodeError) as exc:
@@ -447,7 +522,9 @@ def routes(app, path, signed_in, operator, administrator):
         return {"id": key}
 
     @app.post("/api/analyses/import")
-    def import_reports(files: list[UploadFile] = import_reports_files, u=operator):
+    def import_reports(
+        u: Annotated[dict[str, Any], operator], files: list[UploadFile] = import_reports_files
+    ) -> dict[str, Any]:
         if not files:
             raise HTTPException(422, "missing")
         with TemporaryDirectory() as tmp:
@@ -472,28 +549,28 @@ def routes(app, path, signed_in, operator, administrator):
         return {"reports": saved}
 
     def run_report(
-        backup,
-        name,
-        metadata_file,
-        baseline,
-        peers,
-        certificates,
-        checksum,
-        actor,
+        backup: UploadFile,
+        name: str,
+        metadata_file: UploadFile | None,
+        baseline: UploadFile | None,
+        peers: list[UploadFile] | None,
+        certificates: list[UploadFile] | None,
+        checksum: str,
+        actor: str,
         *,
-        zones_trust=None,
-        rules=None,
-        min_severity="",
-        standalone=False,
-        targets=None,
-        targets_text="",
-        only_target=False,
-        exceptions=None,
-        vdom="",
-        all_vdoms=False,
-        retain=False,
-        device_key="",
-    ):
+        zones_trust: UploadFile | None = None,
+        rules: UploadFile | None = None,
+        min_severity: str = "",
+        standalone: bool = False,
+        targets: UploadFile | None = None,
+        targets_text: str = "",
+        only_target: bool = False,
+        exceptions: UploadFile | None = None,
+        vdom: str = "",
+        all_vdoms: bool = False,
+        retain: bool = False,
+        device_key: str = "",
+    ) -> dict[str, Any]:
         with TemporaryDirectory() as tmp:
             try:
                 assessment = assess_upload(
@@ -529,6 +606,7 @@ def routes(app, path, signed_in, operator, administrator):
 
     @app.post("/api/analyses/manage")
     def manage(
+        u: Annotated[dict[str, Any], operator],
         backup: UploadFile = manage_backup,
         name: str = Form("", max_length=80),
         metadata_file: UploadFile | None = manage_metadata,
@@ -536,8 +614,7 @@ def routes(app, path, signed_in, operator, administrator):
         peers: list[UploadFile] | None = manage_peers,
         certificates: list[UploadFile] | None = manage_certificates,
         checksum: str = Form("", max_length=64),
-        u=operator,
-    ):
+    ) -> dict[str, Any]:
         return run_report(
             backup,
             name,
@@ -552,6 +629,7 @@ def routes(app, path, signed_in, operator, administrator):
 
     @app.post("/api/analyses/analyze")
     def analyze(
+        u: Annotated[dict[str, Any], operator],
         backup: UploadFile = analyze_backup,
         name: str = Form("", max_length=80),
         metadata_file: UploadFile | None = analyze_metadata,
@@ -569,8 +647,7 @@ def routes(app, path, signed_in, operator, administrator):
         vdom: str = Form(""),
         all_vdoms: bool = Form(False),
         retain_backup: bool = Form(False),
-        u=operator,
-    ):
+    ) -> dict[str, Any]:
         return run_report(
             backup,
             name,
@@ -594,10 +671,10 @@ def routes(app, path, signed_in, operator, administrator):
 
     @app.post("/api/analyses/rules")
     def review_rules(
+        u: Annotated[dict[str, Any], operator],
         backup: UploadFile = analyze_backup,
         vdom: str = Form(""),
-        u=operator,
-    ):
+    ) -> dict[str, Any]:
         raw = read_upload(backup)
         inventory = inspect_backup(raw)
         if inventory.errors:
@@ -612,10 +689,12 @@ def routes(app, path, signed_in, operator, administrator):
         return audit_rules(inventory.policies, inventory.rule_fields, inventory.objects)
 
     @app.post("/api/analyses/{key}/what-if")
-    def what_if(key: int, policy_id: list[str] = whatif_policy, u=operator):
+    def what_if(
+        u: Annotated[dict[str, Any], operator], key: int, policy_id: list[str] = whatif_policy
+    ) -> dict[str, Any]:
+        from forticheck.analysis.targets import filter_policies_by_targets
         from forticheck.analysis.what_if import simulate_disable
         from forticheck.portal.vault import load_backup
-        from forticheck.runner import analyze_backup as run_analysis
 
         selected = [item.strip() for item in policy_id if item.strip()]
         if not selected or len(selected) > 50 or any(len(item) > 80 for item in selected):
@@ -624,30 +703,39 @@ def routes(app, path, signed_in, operator, administrator):
         if raw is None:
             raise HTTPException(404, "missing")
         record = analysis_detail(path, key, False)
-        vdom = ((record or {}).get("payload") or {}).get("analysis_scope", {}).get("vdom")
-        parser_result = run_analysis(raw, vdom=vdom)
+        payload = (record or {}).get("payload") or {}
+        scope = payload.get("analysis_scope") or {}
+        inputs = scope.get("inputs") or {}
+        vdom = scope.get("vdom")
         from forticheck.normalizer.builder import CanonicalModelBuilder
         from forticheck.parsers.fortigate import FortiGateParser
 
         parser = FortiGateParser()
         parser.parse_string(raw.decode("utf-8-sig"))
         parser.apply_vdom(vdom)
-        device, resolver = CanonicalModelBuilder().build(parser)
+        device, resolver = CanonicalModelBuilder(
+            trust_overrides=inputs.get("trust_overrides")
+        ).build(parser)
+        if scope.get("only_target"):
+            device.default_vdom.policies = filter_policies_by_targets(
+                device, scope.get("targets", []), resolver
+            )
         outcome = simulate_disable(device, resolver, list(dict.fromkeys(selected)))
-        outcome["baseline_paths"] = len(parser_result.attack_paths)
+        outcome["baseline_paths"] = len(payload.get("attack_paths") or [])
         outcome["baseline_pairs"] = sum(
             1
-            for destinations in parser_result.zone_exposure_matrix.values()
+            for destinations in (payload.get("zone_exposure_matrix") or {}).values()
             for services in destinations.values()
             if services
         )
         return outcome
 
     @app.post("/api/analyses/{key}/rerun")
-    def rerun(key: int, u=operator):
+    def rerun(u: Annotated[dict[str, Any], operator], key: int) -> dict[str, Any]:
         from forticheck.portal.vault import load_backup
 
-        raw = load_backup(path, key)
+        extra: dict[str, list[bytes]] = {}
+        raw = load_backup(path, key, extra)
         record = analysis_detail(path, key, False)
         if raw is None or record is None:
             raise HTTPException(404, "missing")
@@ -655,6 +743,26 @@ def routes(app, path, signed_in, operator, administrator):
         inputs = payload_scope.get("inputs") or {}
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
+            expected = inputs.get("extra_files")
+            if expected is None:
+                management = (record.get("payload") or {}).get("management") or {}
+                if (
+                    (management.get("baseline") or {}).get("file")
+                    or management.get("peers")
+                    or any(c.get("vdom") == "external" for c in management.get("certificates", []))
+                ):
+                    raise HTTPException(422, "missing_evidence")
+            elif any(len(extra.get(group, [])) != count for group, count in expected.items()):
+                raise HTTPException(422, "missing_evidence")
+
+            def stage(group: str, name: str) -> tuple[Path, ...]:
+                paths = []
+                for index, value in enumerate(extra.get(group, []), 1):
+                    file = root / f"{name}-{index}"
+                    file.write_bytes(value)
+                    paths.append(file)
+                return tuple(paths)
+
             rules_path = None
             exceptions_path = None
             if inputs.get("rules"):
@@ -665,17 +773,22 @@ def routes(app, path, signed_in, operator, administrator):
                 exceptions_path.write_text(str(inputs["exceptions"]), encoding="utf-8")
             try:
                 register = Register.model_validate(inputs.get("governance") or {})
-            except ValidationError:
-                register = Register()
+            except ValidationError as exc:
+                raise HTTPException(422, "missing_evidence") from exc
             assessment = assess_backup(
                 raw,
                 register,
                 Options(
                     expected_sha256=inputs.get("checksum") or None,
+                    baseline=next(iter(stage("baseline", "baseline")), None),
+                    ha_peer=stage("peers", "peer"),
+                    certificate=stage("certificates", "certificate"),
                     history=path.with_name(path.stem + ".history.sqlite"),
                     device_key=record["device"],
+                    defer_history=True,
                 ),
                 datetime.now(UTC).date(),
+                standalone=record["kind"] == "manage",
                 trust_overrides=inputs.get("trust_overrides") or None,
                 rules=rules_path,
                 min_severity=inputs.get("min_severity") or None,
@@ -685,10 +798,12 @@ def routes(app, path, signed_in, operator, administrator):
                 vdom=inputs.get("vdom") or payload_scope.get("vdom"),
                 all_vdoms=bool(inputs.get("all_vdoms", payload_scope.get("all_vdoms"))),
             )
-        return {"id": archive_assessment(path, u["name"], assessment, record["device"], retain=True)}
+        return {
+            "id": archive_assessment(path, u["name"], assessment, record["device"], retain=True)
+        }
 
     @app.delete("/api/analyses/{key}/backup")
-    def drop_stored_backup(key: int, u=operator):
+    def drop_stored_backup(u: Annotated[dict[str, Any], operator], key: int) -> dict[str, Any]:
         from forticheck.portal.vault import drop_backup
 
         if not drop_backup(path, u["name"], key):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from netaddr import IPAddress, IPNetwork, IPRange
+from netaddr import AddrFormatError, IPNetwork, IPRange
 
 from forticheck.models.canonical import (
     NetworkObject,
@@ -43,6 +43,7 @@ class ObjectResolver:
     def __init__(self) -> None:
         self.network_objects: dict[str, NetworkObject] = {}
         self.service_objects: dict[str, ServiceObject] = {}
+        self.transports: dict[str, dict[str,list[str]]] = {}
 
     # ------------------------------------------------------------------
     # Network Objects
@@ -192,6 +193,10 @@ class ObjectResolver:
             tcp_ports = self._normalize_port_ranges(tcp_range)
             udp_ports = self._normalize_port_ranges(udp_range)
 
+            self.transports[name] = {
+                proto: ports for proto,ports in (("TCP",tcp_ports),("UDP",udp_ports))
+                if ports
+            }
             # Determine type
             if "TCP" in protocol and tcp_ports:
                 svc_type = ServiceObjectType.TCP
@@ -261,6 +266,29 @@ class ObjectResolver:
                 obj.resolved_ports = self._resolve_service_group(obj.name, set())
                 obj.sensitivity = self._max_sensitivity(obj.resolved_ports)
 
+    def transport_ports(self, names: list[str]) -> dict[str,list[str]]:
+        result: dict[str,list[str]] = {}
+        seen: set[str] = set()
+        stack = list(names)
+        while stack:
+            name = stack.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            if name.upper() == "ALL":
+                return {"*": ["1-65535"]}
+            obj = self.service_objects.get(name)
+            if obj and obj.members:
+                stack.extend(obj.members)
+            elif self.transports.get(name):
+                for proto, ranges in self.transports[name].items():
+                    result.setdefault(proto, []).extend(ranges)
+            elif obj and obj.resolved_ports:
+                result.setdefault(obj.protocol, []).extend(obj.resolved_ports)
+            else:
+                result["object:" + name] = ["0"]
+        return {k: sorted(set(v)) for k,v in result.items()}
+
     def resolve_service_names(self, names: list[str]) -> list[str]:
         """Resolve service object names to flat port-range list."""
         ports: list[str] = []
@@ -322,7 +350,7 @@ class ObjectResolver:
         if "/" in subnet_str:
             try:
                 return str(IPNetwork(subnet_str).cidr)
-            except Exception:
+            except (AddrFormatError, ValueError):
                 return subnet_str
         parts = subnet_str.split()
         if len(parts) == 2:
@@ -331,7 +359,7 @@ class ObjectResolver:
                 mask = parts[1]
                 network = IPNetwork(f"{ip}/{mask}")
                 return str(network.cidr)
-            except Exception:
+            except (AddrFormatError, ValueError):
                 return subnet_str
         return subnet_str
 
@@ -343,7 +371,7 @@ class ObjectResolver:
         try:
             ip_range = IPRange(start_ip, end_ip)
             return [str(cidr) for cidr in ip_range.cidrs()]
-        except Exception:
+        except (AddrFormatError, ValueError):
             return [f"{start_ip}-{end_ip}"]
 
     @staticmethod

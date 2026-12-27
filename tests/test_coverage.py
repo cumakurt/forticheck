@@ -21,10 +21,10 @@ def _build(path: Path):
 
 
 def test_nested_zone_members_and_identity_policies() -> None:
-    parser, device = _build(CORP)
+    _parser, device = _build(CORP)
     wan = next(zone for zone in device.all_zones if zone.name == "WAN")
     assert wan.interfaces == ["wan1", "wan2"]
-    parser, device = _build(SAMPLE)
+    _parser, device = _build(SAMPLE)
     policy = next(item for item in device.all_policies if item.id == "1")
     assert policy.groups == ["SSLVPN"]
     assert policy.is_any_source is False

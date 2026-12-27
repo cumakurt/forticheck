@@ -83,7 +83,7 @@
       <div class="section-body">
         <div class="section-content">
           <p style="color:var(--text-secondary);margin-bottom:24px;font-size:14px;">Multi-hop attack paths indicate potential lateral movement from Internet or low-trust zones into high-trust zones. Each path represents a chain of firewall policies that could be exploited.</p>
-          {% for path in attack_paths[:15] %}
+          {% for path in attack_paths %}
           <div class="attack-path-card">
             <div class="attack-path-header">
               <span class="attack-path-id">{{ path.id }}</span>
@@ -811,7 +811,7 @@
             {% if finding.details %}
             <details style="margin-top:10px;font-size:12px;">
               <summary style="cursor:pointer;color:var(--accent);">Technical Details</summary>
-              <pre style="margin-top:8px;background:var(--bg-primary);padding:12px;border-radius:6px;overflow-x:auto;font-size:11px;">{{ finding.details | tojson(indent=2) }}</pre>
+              <pre style="margin-top:8px;background:var(--bg-primary);padding:12px;border-radius:6px;overflow-x:auto;font-size:11px;">{{ finding.details | evidence_text }}</pre>
             </details>
             {% endif %}
           </div>

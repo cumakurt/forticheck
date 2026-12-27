@@ -62,8 +62,8 @@ def analyze_object_overlap(device: Device, resolver: ObjectResolver) -> list[Fin
         if key and key != (name.casefold(),):
             networks[key].append(name)
     services: dict[tuple[str, ...], list[str]] = defaultdict(list)
-    for name, obj in resolver.service_objects.items():
-        if obj.type in {ServiceObjectType.ALL, ServiceObjectType.GROUP}:
+    for name, service in resolver.service_objects.items():
+        if service.type in {ServiceObjectType.ALL, ServiceObjectType.GROUP}:
             continue
         key = _service_key(resolver, name)
         if key and key != (name.casefold(),):

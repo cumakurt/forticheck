@@ -21,14 +21,48 @@ def _path_ids(payload: dict[str, Any]) -> set[str]:
     return keys
 
 
-def compare_scans(previous: dict[str, Any] | None, current: dict[str, Any] | None) -> dict[str, Any] | None:
+def _scope(payload: dict[str, Any]) -> tuple[object, ...]:
+    scope = payload.get("analysis_scope") or {}
+    inputs = scope.get("inputs") or {}
+    return (
+        scope.get("vdom") or "root",
+        scope.get("task_scope") or "",
+        bool(scope.get("only_target")),
+        sorted(scope.get("targets") or []),
+        inputs.get("rules") or "",
+        inputs.get("exceptions") or "",
+        inputs.get("trust_overrides") or {},
+        bool(scope.get("exceptions")),
+    )
+
+
+def compare_scans(
+    previous: dict[str, Any] | None,
+    current: dict[str, Any] | None,
+    *,
+    before_ids: list[str] | None = None,
+    after_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
     """Return score and finding deltas between two analysis payloads."""
     if not previous or not current:
         return None
-    if previous.get("management", {}).get("standalone") or current.get("management", {}).get("standalone"):
+    if (previous.get("management") or {}).get("standalone") or (
+        current.get("management") or {}
+    ).get("standalone"):
         return None
-    before_findings = _finding_ids(previous)
-    after_findings = _finding_ids(current)
+    if _scope(previous) != _scope(current):
+        return None
+    for payload, ids in ((previous, before_ids), (current, after_ids)):
+        summary = payload.get("finding_summary") or {}
+        total = summary.get("total")
+        if ids is None and (
+            summary.get("minimum_severity")
+            or (total is not None and total != len(payload.get("findings") or []))
+        ):
+            # Legacy/externally filtered files lack a complete comparison index.
+            return None
+    before_findings = set(before_ids) if before_ids is not None else _finding_ids(previous)
+    after_findings = set(after_ids) if after_ids is not None else _finding_ids(current)
     before_paths = _path_ids(previous)
     after_paths = _path_ids(current)
     return {

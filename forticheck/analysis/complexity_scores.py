@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from forticheck.models.canonical import Device
 from forticheck.normalizer.resolver import ObjectResolver
 
 
-def score_policies(device: Device, resolver: ObjectResolver) -> list[dict]:
-    rows: list[dict] = []
+def score_policies(device: Device, resolver: ObjectResolver) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     for policy in device.all_policies:
         src = len(policy.source_addresses)
         dst = len(policy.destination_addresses)

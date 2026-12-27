@@ -9,11 +9,12 @@ import os
 import smtplib
 import urllib.request
 from email.message import EmailMessage
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
-def _webhook(payload: dict, url: str) -> bool:
+def _webhook(payload: dict[str, Any], url: str) -> bool:
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),

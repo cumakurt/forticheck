@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 
 from forticheck.analysis.accepted_risks import load_exceptions, split_accepted
 from forticheck.analysis.attack_path import AttackPathEngine
@@ -253,7 +254,7 @@ class Analyzer:
                 unique_findings.append(f)
         self.findings = unique_findings
         annotate_findings(self.findings)
-        accepted_findings: list[dict] = []
+        accepted_findings: list[dict[str, Any]] = []
         if self.exceptions_path:
             remaining, accepted_findings = split_accepted(
                 self.findings, load_exceptions(self.exceptions_path)
@@ -322,7 +323,7 @@ class Analyzer:
             device_hostname=self.device.hostname,
             device_vendor=self.device.vendor.value,
             firmware_version=self.device.firmware_version,
-            analysis_timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            analysis_timestamp=datetime.now(UTC).isoformat(timespec="seconds"),
             total_policies=len(self.device.all_policies),
             total_interfaces=len(self.device.all_interfaces),
             total_zones=len(self.device.all_zones),

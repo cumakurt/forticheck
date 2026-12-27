@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
+from typing import Any
 
 import networkx as nx
 
 from forticheck.models.canonical import Device, PolicyAction
 
 
-def analyze_traffic_flows(device: Device) -> dict:
-    graph = nx.DiGraph()
+def analyze_traffic_flows(device: Device) -> dict[str, Any]:
+    graph: nx.DiGraph[str] = nx.DiGraph()
     talkers: Counter[str] = Counter()
     unused = [policy.id for policy in device.all_policies if not policy.enabled]
     for policy in device.all_policies:

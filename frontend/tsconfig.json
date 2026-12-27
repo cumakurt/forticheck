@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "strict": true,
+    "noUnusedLocals": true,
     "target": "ES2022",
     "jsx": "react-jsx",
     "module": "ESNext",

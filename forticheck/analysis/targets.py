@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 from pathlib import Path
+from typing import Any
 
 from forticheck.models.canonical import Device, PolicyAction, PolicyRule, VirtualIP
 from forticheck.normalizer.resolver import ObjectResolver
@@ -125,8 +126,8 @@ def wan_interfaces(device: Device) -> set[str]:
     for iface in device.all_interfaces:
         role = iface.role.lower()
         label = iface.name.lower()
-        zone = (iface.zone or "").lower()
-        if role == "wan" or any(token in label or token in zone for token in WAN_NAMES):
+        zone_name = (iface.zone or "").lower()
+        if role == "wan" or any(token in label or token in zone_name for token in WAN_NAMES):
             names.add(iface.name)
     for zone in device.all_zones:
         if zone.trust_level <= 10 or any(token in zone.name.lower() for token in WAN_NAMES):
@@ -139,13 +140,13 @@ def analyze_targets(
     device: Device,
     targets: list[str],
     resolver: ObjectResolver,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     vips = vip_index(device)
     wan = wan_interfaces(device)
-    results: list[dict] = []
+    results: list[dict[str, Any]] = []
     for target in targets:
-        inbound: list[dict] = []
-        outbound: list[dict] = []
+        inbound: list[dict[str, Any]] = []
+        outbound: list[dict[str, Any]] = []
         internet_accessible = False
         for policy in device.all_policies:
             if not policy.enabled:

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CardHeading } from "./marks";
 import { Translate, api, stamp } from "./shared";
 
@@ -33,7 +33,7 @@ export function AuditPage({
       if (query.trim()) params.set("q", query.trim());
       if (start) params.set("start", start);
       if (end) params.set("end", end);
-      const result = await api("audit?" + params.toString());
+      const result = await api<{rows:AuditRow[];total:number}>("audit?" + params.toString());
       setRows(result.rows);
       setTotal(result.total);
       setOffset(nextOffset);

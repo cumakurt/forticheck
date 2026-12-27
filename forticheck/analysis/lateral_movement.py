@@ -43,8 +43,8 @@ class LateralMovementEngine:
 
             # Sensitive service exposure from this zone
             sensitive_exposure = 0
-            for dst, services in exposure_matrix.get(node, {}).items():
-                svc_set = set(s.upper() for s in services)
+            for services in exposure_matrix.get(node, {}).values():
+                svc_set = {s.upper() for s in services}
                 if svc_set & SENSITIVE_SERVICES:
                     sensitive_exposure += len(svc_set & SENSITIVE_SERVICES)
 
