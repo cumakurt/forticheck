@@ -41,6 +41,7 @@ def test_health_and_schema_version(portal):
     health = client.get("/api/health")
     assert health.is_success
     assert health.json()["status"] == "ok" and health.json()["database"] is True
+    assert health.json()["version"] == "2.0.0"
     with connect(path) as db:
         assert db.execute("SELECT version FROM schema_meta WHERE id=1").fetchone()[0] == 2
 

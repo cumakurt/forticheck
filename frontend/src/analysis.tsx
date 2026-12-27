@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { NetworkBoard, NatBoard, SecretsBoard } from "./hygiene";
+import { Mark, type MarkName } from "./marks";
 import { Rules } from "./rules";
 import {
   Analysis,
@@ -42,6 +43,16 @@ import {
 } from "./inspect";
 
 type Labels = Record<string, string>;
+
+const formatMarks: Record<string, MarkName> = {
+  html: "html",
+  json: "json",
+  pdf: "pdf",
+  xlsx: "xlsx",
+  docx: "docx",
+  conf: "remediation",
+  zip: "zip",
+};
 
 export function AnalysesPage({
   device,
@@ -399,6 +410,7 @@ export function AnalysesPage({
                               )
                             }
                           >
+                            <Mark name={formatMarks[format] || "reports"} size={17} />
                             {format.toUpperCase()}
                           </button>
                         ))}
@@ -412,6 +424,7 @@ export function AnalysesPage({
                             )
                           }
                         >
+                          <Mark name="zip" size={17} />
                           ZIP
                         </button>
                       )}
@@ -437,6 +450,7 @@ export function AnalysesPage({
                           className="plain"
                           onClick={() => setPendingDelete(row.id)}
                         >
+                          <Mark name="delete" size={17} />
                           {t("Sil", "Delete")}
                         </button>
                       )}
@@ -504,6 +518,8 @@ function Table({ columns, rows }: { columns: string[]; rows: React.ReactNode[][]
 
 export function AnalysisDetail({
   id,
+  initialSection,
+  initialParams,
   t,
   labels,
   readonly,
@@ -512,6 +528,8 @@ export function AnalysisDetail({
   onSaved,
 }: {
   id: number;
+  initialSection?: string;
+  initialParams?: Record<string, string>;
   t: Translate;
   labels: Labels;
   readonly: boolean;
@@ -520,13 +538,14 @@ export function AnalysisDetail({
   onSaved: () => void;
 }) {
   const [record, setRecord] = useState<(Analysis & { payload: any; masked: boolean; tasks?: any[]; delta?: any; previous_id?: number | null; backup?: any }) | null>(null);
-  const [section, setSection] = useState("overview");
-  const [query, setQuery] = useState("");
-  const [severity, setSeverity] = useState("");
-  const [category, setCategory] = useState("");
-  const [zone, setZone] = useState("");
+  const [section, setSection] = useState(initialSection || "overview");
+  const [query, setQuery] = useState(initialParams?.finding || initialParams?.q || "");
+  const [severity, setSeverity] = useState(initialParams?.severity || "");
+  const [category, setCategory] = useState(initialParams?.category || "");
+  const [zone, setZone] = useState(initialParams?.zone || "");
   const [sort, setSort] = useState("");
-  const [openFinding, setOpenFinding] = useState("");
+  const [openFinding, setOpenFinding] = useState(initialParams?.finding || "");
+  const routeParamsKey = JSON.stringify(initialParams || {});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -543,6 +562,28 @@ export function AnalysisDetail({
         onError(errors[(error as Error).message] || t("Kayıt bulunamadı", "Record not found"));
       });
   }, [id]);
+
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+    const params = initialParams || {};
+    if (params.finding) {
+      setQuery(params.finding);
+      setOpenFinding(params.finding);
+      setSeverity("");
+      setCategory("");
+      setZone("");
+    } else if (params.q) {
+      setQuery(params.q);
+    }
+    if (params.severity) setSeverity(params.severity);
+    if (params.category) setCategory(params.category);
+    if (params.zone) setZone(params.zone);
+  }, [initialSection, routeParamsKey]);
+
+  function selectSection(next: string) {
+    setSection(next);
+    window.history.replaceState(null, "", `#/analyses/${id}/${next}`);
+  }
 
   const payload = record?.payload;
   const management = payload?.management || (record?.kind === "manage" ? payload : null);
@@ -587,10 +628,19 @@ export function AnalysisDetail({
     setSort("");
     setSeverity(nextSeverity);
     setCategory(nextCategory);
-    setSection("findings");
+    selectSection("findings");
   };
   const pickSeverity = (level: string) => openFindings(level, "");
   const pickCategory = (key: string) => openFindings("", key);
+  const focusFinding = (findingId: string) => {
+    setQuery(findingId);
+    setZone("");
+    setSort("");
+    setSeverity("");
+    setCategory("");
+    setOpenFinding(findingId);
+    selectSection("findings");
+  };
 
   if (!record)
     return (
@@ -716,6 +766,7 @@ export function AnalysisDetail({
                     )
                   }
                 >
+                  <Mark name={formatMarks[format] || "reports"} size={17} />
                   {format.toUpperCase()}
                 </button>
               ))}
@@ -729,6 +780,7 @@ export function AnalysisDetail({
                   )
                 }
               >
+                <Mark name="zip" size={17} />
                 ZIP
               </button>
             )}
@@ -742,6 +794,7 @@ export function AnalysisDetail({
                   )
                 }
               >
+                <Mark name="remediation" size={17} />
                 {t("Düzeltme betiği", "Remediation CLI")}
               </button>
             )}
@@ -760,6 +813,7 @@ export function AnalysisDetail({
                     }
                   }}
                 >
+                  <Mark name="rescan" size={17} />
                   {t("Yeniden tara", "Rescan")}
                 </button>
                 <button
@@ -774,6 +828,7 @@ export function AnalysisDetail({
                     }
                   }}
                 >
+                  <Mark name="backup-delete" size={17} />
                   {t("Saklanan yedeği sil", "Delete stored backup")}
                 </button>
               </>
@@ -785,6 +840,7 @@ export function AnalysisDetail({
                 disabled={deleting}
                 onClick={() => setConfirmDelete(true)}
               >
+                <Mark name="delete" size={17} />
                 {t("Sil", "Delete")}
               </button>
             )}
@@ -818,7 +874,7 @@ export function AnalysisDetail({
           return (
             <span key={key} className="nav-item">
               {group && <small>{group}</small>}
-              <button type="button" className={section === key ? "" : "plain"} onClick={() => setSection(key)}>
+              <button type="button" className={section === key ? "" : "plain"} onClick={() => selectSection(key)}>
                 {label}
               </button>
             </span>
@@ -853,7 +909,7 @@ export function AnalysisDetail({
             t={t}
             labels={labels}
             payload={payload}
-            onSection={setSection}
+            onSection={selectSection}
             onSeverity={pickSeverity}
             onCategory={pickCategory}
           />
@@ -1043,7 +1099,7 @@ export function AnalysisDetail({
             setQuery(zone);
             setSeverity("");
             setCategory("");
-            setSection("findings");
+            selectSection("findings");
           }}
         />
       )}
@@ -1057,7 +1113,16 @@ export function AnalysisDetail({
       {section === "network" && <NetworkBoard t={t} payload={payload} />}
       {section === "nat" && <NatBoard t={t} payload={payload} />}
       {section === "secrets" && <SecretsBoard t={t} payload={payload} />}
-      {section === "nextgen" && <NextgenBoard t={t} payload={payload} />}
+      {section === "nextgen" && (
+        <NextgenBoard
+          t={t}
+          labels={labels}
+          payload={payload}
+          findings={findings}
+          management={management}
+          onOpenFinding={focusFinding}
+        />
+      )}
       {section === "targets" && <TargetBoard t={t} payload={payload} />}
       {section === "ruleset" && <InventoryBoard t={t} payload={payload} />}
       {(section === "management" ||

@@ -28,16 +28,31 @@ import { AnalysisDetail, AnalysesPage } from "./analysis";
 import { AuditPage } from "./audit";
 import { ReportsPage } from "./reports";
 import { SchedulesPage } from "./schedules";
-import { Chart, Dashboard, Lang, User, api, downloadUrl, go, pct, stamp } from "./shared";
+import {
+  Chart,
+  ConfirmDialog,
+  Dashboard,
+  Lang,
+  User,
+  api,
+  downloadUrl,
+  go,
+  pct,
+  stamp,
+} from "./shared";
+import { CardHeading, Mark, type MarkName } from "./marks";
 import { TasksPage } from "./tasks";
 import "./style.css";
 
-type Route = { page: string; id: string };
+type Route = { page: string; id: string; sub: string; params: Record<string, string> };
 
 function readRoute(): Route {
   const raw = location.hash.replace(/^#\/?/, "") || "overview";
-  const [page, id = ""] = raw.split("/");
-  return { page: page || "overview", id };
+  const [path, query = ""] = raw.split("?");
+  const [page, id = "", sub = ""] = path.split("/");
+  const params: Record<string, string> = {};
+  for (const [key, value] of new URLSearchParams(query)) params[key] = value;
+  return { page: page || "overview", id, sub, params };
 }
 
 function App() {
@@ -56,6 +71,9 @@ function App() {
     [resetText, setResetText] = useState(""),
     [resetBusy, setResetBusy] = useState(false);
   const [totpSetup, setTotpSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [pendingDevice, setPendingDevice] = useState<{ id: number; name: string } | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<FormData | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const refreshId = useRef(0);
 
@@ -144,6 +162,31 @@ function App() {
     msg("");
     window.scrollTo(0, 0);
   }
+  async function openLatest(
+    deviceId: string,
+    section: string,
+    params: Record<string, string> = {},
+  ) {
+    try {
+      const query = new URLSearchParams({ kind: "analyze", page: "1", q: "" });
+      if (deviceId) query.set("device", deviceId);
+      const result = await api("analyses?" + query.toString());
+      const latest = result.rows?.[0];
+      if (!latest) {
+        msg(t("Bu cihaz için henüz analiz kaydı yok.", "No analysis record exists for this device yet."));
+        navigate("analyses");
+        return;
+      }
+      const space = new URLSearchParams(params);
+      const suffix = space.toString() ? "?" + space.toString() : "";
+      go(`analyses/${latest.id}/${section}${suffix}`);
+      show(false);
+      msg("");
+      window.scrollTo(0, 0);
+    } catch (error) {
+      msg(errors[(error as Error).message] || t("Analiz açılamadı.", "Could not open the analysis."));
+    }
+  }
   function modal(which: string, id = 0) {
     msg("");
     choose(id);
@@ -151,6 +194,18 @@ function App() {
     edit(which);
   }
 
+  const navMarks: Record<string, MarkName> = {
+    overview: "overview",
+    devices: "devices",
+    analyses: "analyses",
+    tasks: "tasks",
+    reports: "reports",
+    accounts: "accounts",
+    audit: "audit",
+    schedules: "schedules",
+    branding: "branding",
+    data: "data",
+  };
   const labels: Record<string, string> = {
     documentation: t("Açıklama", "Description"),
     approval: t("Onay", "Approval"),
@@ -442,7 +497,7 @@ function App() {
   const inventory = (
     <div className="card wide">
       <div className="row">
-        <h2>{t("Cihaz karşılaştırması", "Device comparison")}</h2>
+        <CardHeading mark="devices">{t("Cihaz karşılaştırması", "Device comparison")}</CardHeading>
         <small>
           {devices.length} {t("cihaz", "devices")}
         </small>
@@ -514,20 +569,9 @@ function App() {
                       </button>
                       {page === "devices" && (
                         <button
+                          type="button"
                           className="plain"
-                          onClick={async () => {
-                            if (
-                              !confirm(t("Bu cihaz ve analizleri silinsin mi?", "Delete this device and its analyses?"))
-                            )
-                              return;
-                            try {
-                              await api("devices/" + d.id, "DELETE");
-                              await refresh(device === String(d.id) ? "" : device);
-                              msg(t("Silindi", "Deleted"));
-                            } catch (error) {
-                              msg(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
-                            }
-                          }}
+                          onClick={() => setPendingDevice({ id: d.id, name: d.name })}
                         >
                           {t("Sil", "Delete")}
                         </button>
@@ -554,12 +598,12 @@ function App() {
       </button>
     </>
   );
-  const auditScores: [string, number | null | undefined][] = [
-    [t("Sıkılaştırma", "Hardening"), data.security?.hardening],
-    [t("Kapsam", "Coverage"), data.security?.coverage],
-    [t("Ağ bütünlüğü", "Network integrity"), data.security?.network],
-    [t("NAT & VIP", "NAT & VIP"), data.security?.nat],
-    [t("Gizli bilgiler", "Secrets"), data.security?.secrets],
+  const auditScores: [string, number | null | undefined, string][] = [
+    [t("Sıkılaştırma", "Hardening"), data.security?.hardening, "hardening"],
+    [t("Kapsam", "Coverage"), data.security?.coverage, "coverage"],
+    [t("Ağ bütünlüğü", "Network integrity"), data.security?.network, "network"],
+    [t("NAT & VIP", "NAT & VIP"), data.security?.nat, "nat"],
+    [t("Gizli bilgiler", "Secrets"), data.security?.secrets, "secrets"],
   ];
   const expiryAlerts = devices.flatMap((item) =>
     [
@@ -591,7 +635,7 @@ function App() {
                   navigate(id);
                 }}
               >
-                <Icon />
+                {navMarks[id] ? <Mark name={navMarks[id]} size={21} /> : <Icon />}
                 {label}
               </button>
             </React.Fragment>
@@ -701,26 +745,53 @@ function App() {
             {page === "overview" && (
               <>
                 <div className="stats">
-                  {[
-                    [Server, t("Cihazlar", "Devices"), devices.length, "devices"],
-                    ...(data.security?.risk != null
-                      ? [
-                          [ShieldCheck, t("Risk puanı", "Risk score"), data.security.risk, "analyses"],
-                          [Activity, "CIS", data.security.cis ?? "—", "analyses"],
-                          [FileSearch, t("Bulgu", "Findings"), data.security.findings ?? "—", "analyses"],
-                          ...(data.security.vulnerabilities != null
-                            ? [
-                                [
-                                  ShieldAlert,
-                                  t("CVE", "CVEs"),
-                                  data.security.vulnerabilities,
-                                  "analyses",
-                                ],
-                              ]
-                            : []),
-                        ]
-                      : []),
-                  ].map(([Icon, label, value, dest]: any, index) => {
+                  {(
+                    [
+                      [
+                        Server,
+                        t("Cihazlar", "Devices"),
+                        devices.length,
+                        () => go("devices"),
+                        "devices",
+                      ],
+                      ...(data.security?.risk != null
+                        ? [
+                            [
+                              ShieldCheck,
+                              t("Risk puanı", "Risk score"),
+                              data.security.risk,
+                              () => void openLatest(device, "overview"),
+                              "risk",
+                            ],
+                            [
+                              Activity,
+                              "CIS",
+                              data.security.cis ?? "—",
+                              () => void openLatest(device, "cis"),
+                              "cis",
+                            ],
+                            [
+                              FileSearch,
+                              t("Bulgu", "Findings"),
+                              data.security.findings ?? "—",
+                              () => void openLatest(device, "findings"),
+                              "findings",
+                            ],
+                            ...(data.security.vulnerabilities != null
+                              ? [
+                                  [
+                                    ShieldAlert,
+                                    t("CVE", "CVEs"),
+                                    data.security.vulnerabilities,
+                                    () => void openLatest(device, "vulnerabilities"),
+                                    "cve",
+                                  ],
+                                ]
+                              : []),
+                          ]
+                        : []),
+                    ] as [typeof Server, string, number | string, () => void, MarkName][]
+                  ).map(([Icon, label, value, action, mark], index) => {
                     const score = Number(value);
                     const tone =
                       index === 1 && Number.isFinite(score)
@@ -737,9 +808,9 @@ function App() {
                               : ""
                           : "";
                     return (
-                      <button className={"card stat" + tone} key={label} onClick={() => go(dest)}>
-                        <span>
-                          <Icon />
+                      <button className={"card stat" + tone} key={label} onClick={action}>
+                        <span className="stat-icon">
+                          <Mark name={mark} size={28} />
                         </span>
                         <div>
                           {label}
@@ -751,7 +822,7 @@ function App() {
                 </div>
                 {!!expiryAlerts.length && (
                   <section className="card">
-                    <h2>{t("Yaklaşan bitişler", "Upcoming expirations")}</h2>
+                    <CardHeading mark="expiry">{t("Yaklaşan bitişler", "Upcoming expirations")}</CardHeading>
                     <p>
                       {t(
                         "30 gün içinde dolacak veya süresi geçmiş lisans ve destek kayıtları.",
@@ -791,7 +862,7 @@ function App() {
                 )}
                 {auditScores.some(([, value]) => value != null) && (
                   <section className="card">
-                    <h2>{t("Denetim skorları", "Audit scores")}</h2>
+                    <CardHeading mark="risk">{t("Denetim skorları", "Audit scores")}</CardHeading>
                     <p>
                       {t(
                         "Son değerlendirmelerin cihaz ortalaması",
@@ -831,12 +902,16 @@ function App() {
                           },
                         ],
                       }}
+                      onPick={(params) => {
+                        const row = auditScores.find(([label]) => label === params.name);
+                        if (row) void openLatest(device, row[2]);
+                      }}
                     />
                   </section>
                 )}
                 <div className="grid">
                   <section className="card">
-                    <h2>{t("Yönetişim eğilimi", "Governance trend")}</h2>
+                    <CardHeading mark="trend">{t("Yönetişim eğilimi", "Governance trend")}</CardHeading>
                     <p>
                       {t(
                         "Her ay kayıt gönderen cihazların son değerlendirme ortalaması",
@@ -870,10 +945,11 @@ function App() {
                           },
                         ],
                       }}
+                      onPick={() => void openLatest(device, "management")}
                     />
                   </section>
                   <section className="card">
-                    <h2>{t("Kanıt kapsamı", "Evidence coverage")}</h2>
+                    <CardHeading mark="coverage">{t("Kanıt kapsamı", "Evidence coverage")}</CardHeading>
                     <p>{t("İşlenen politikalar içindeki oran", "Share of processed policies")}</p>
                     <Chart
                       options={{
@@ -895,13 +971,16 @@ function App() {
                           },
                         ],
                       }}
+                      onPick={(params) => {
+                        if (params.name) void openLatest(device, "management");
+                      }}
                     />
                   </section>
                 </div>
                 {inventory}
                 {!!data.tasks.filter((task) => task.ref.startsWith("finding/") && task.status !== "absent").length && (
                   <section className="card">
-                    <h2>{t("Tekrarlayan bulgular", "Repeated findings")}</h2>
+                    <CardHeading mark="repeat">{t("Tekrarlayan bulgular", "Repeated findings")}</CardHeading>
                     <div className="scroll">
                       <table>
                         <thead>
@@ -915,23 +994,51 @@ function App() {
                           {Object.entries(
                             data.tasks
                               .filter((task) => task.ref.startsWith("finding/") && task.status !== "absent")
-                              .reduce((groups: Record<string, { devices: Set<number>; open: number }>, task) => {
+                              .reduce(
+                              (
+                                groups: Record<
+                                  string,
+                                  { devices: Set<number>; open: number; firstDevice: number }
+                                >,
+                                task,
+                              ) => {
                                 const key = task.ref;
-                                groups[key] ||= { devices: new Set(), open: 0 };
+                                groups[key] ||= {
+                                  devices: new Set(),
+                                  open: 0,
+                                  firstDevice: task.device,
+                                };
                                 groups[key].devices.add(task.device);
                                 if (task.status === "open" || task.status === "progress") groups[key].open += 1;
                                 return groups;
-                              }, {}),
+                              },
+                              {},
+                            ),
                           )
                             .filter(([, item]) => item.devices.size > 1)
                             .slice(0, 12)
-                            .map(([ref, item]) => (
-                              <tr key={ref}>
-                                <td>{ref.replace("finding/", "")}</td>
-                                <td>{item.devices.size}</td>
-                                <td>{item.open}</td>
-                              </tr>
-                            ))}
+                            .map(([ref, item]) => {
+                              const findingId = ref.split("/").pop() || ref;
+                              return (
+                                <tr key={ref}>
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className="link"
+                                      onClick={() =>
+                                        void openLatest(String(item.firstDevice), "findings", {
+                                          finding: findingId,
+                                        })
+                                      }
+                                    >
+                                      {ref.replace("finding/", "")}
+                                    </button>
+                                  </td>
+                                  <td>{item.devices.size}</td>
+                                  <td>{item.open}</td>
+                                </tr>
+                              );
+                            })}
                         </tbody>
                       </table>
                     </div>
@@ -968,6 +1075,8 @@ function App() {
               <AnalysisDetail
                 key={route.id}
                 id={Number(route.id)}
+                initialSection={route.sub || "overview"}
+                initialParams={route.params}
                 t={t}
                 labels={labels}
                 readonly={!!readonly}
@@ -1009,7 +1118,7 @@ function App() {
             {page === "accounts" && admin && (
               <section className="card">
                 <div className="row">
-                  <h2>{t("Kullanıcılar", "Accounts")}</h2>
+                  <CardHeading mark="accounts">{t("Kullanıcılar", "Accounts")}</CardHeading>
                   <button onClick={() => modal("account", -1)}>
                     <Plus />
                     {t("Kullanıcı ekle", "Add account")}
@@ -1056,7 +1165,7 @@ function App() {
             {page === "audit" && admin && <AuditPage t={t} errors={errors} onError={msg} />}
             {page === "branding" && admin && (
               <form className="card" onSubmit={(e) => submit(e, "theme")}>
-                <h2>{t("Kurumsal görünüm", "Organization branding")}</h2>
+                <CardHeading mark="branding">{t("Kurumsal görünüm", "Organization branding")}</CardHeading>
                 <p>
                   {t("Maskelenmiş raporlarda varsayılan marka kullanılır.", "Masked reports use the default brand.")}
                 </p>
@@ -1082,7 +1191,7 @@ function App() {
             {page === "data" && admin && (
               <>
                 <section className="card">
-                  <h2>{t("Veritabanı yedeği", "Database backup")}</h2>
+                  <CardHeading mark="data">{t("Veritabanı yedeği", "Database backup")}</CardHeading>
                   <p>
                     {t(
                       "Tutarlı bir SQLite kopyası indirin veya daha önce aldığınız yedeği geri yükleyin. Geri yükleme mevcut cihaz, analiz, kullanıcı ve ayarların yerine geçer.",
@@ -1104,39 +1213,14 @@ function App() {
                   </div>
                   <form
                     className="toolbar"
-                    onSubmit={async (event) => {
+                    onSubmit={(event) => {
                       event.preventDefault();
-                      const form = event.currentTarget;
-                      const fd = new FormData(form);
+                      const fd = new FormData(event.currentTarget);
                       if (!(fd.get("file") as File)?.size) {
                         msg(t("Dosya seçin.", "Choose a file."));
                         return;
                       }
-                      if (
-                        !confirm(
-                          t(
-                            "Mevcut portal verileri bu yedekle değiştirilsin mi?",
-                            "Replace current portal data with this backup?",
-                          ),
-                        )
-                      )
-                        return;
-                      setBusy(true);
-                      try {
-                        await api("restore", "POST", fd);
-                        form.reset();
-                        await refresh("");
-                        msg(
-                          t(
-                            "Yedek geri yüklendi. Oturumunuz kapandıysa yeniden giriş yapın.",
-                            "Backup restored. Sign in again if your session ended.",
-                          ),
-                        );
-                      } catch (error) {
-                        msg(errors[(error as Error).message] || t("Geri yüklenemedi", "Restore failed"));
-                      } finally {
-                        setBusy(false);
-                      }
+                      setPendingRestore(fd);
                     }}
                   >
                     <input type="file" name="file" accept=".sqlite,.db,application/octet-stream" />
@@ -1146,7 +1230,7 @@ function App() {
                   </form>
                 </section>
                 <section className="card">
-                  <h2>{t("Tüm verileri sıfırla", "Reset all data")}</h2>
+                  <CardHeading mark="data">{t("Tüm verileri sıfırla", "Reset all data")}</CardHeading>
                   <p>
                     {t(
                       "Cihazlar, analizler, rapor dosyaları, görevler, geçmiş, zamanlamalar, şifreli yedekler ve diğer kullanıcılar silinir; görünüm varsayılana döner. Oturum açtığınız yönetici hesabı korunur. Bu işlem geri alınamaz.",
@@ -1425,6 +1509,72 @@ function App() {
           </form>
         </dialog>
       )}
+      <ConfirmDialog
+        open={pendingDevice !== null}
+        title={t("Cihazı sil", "Delete device")}
+        message={
+          pendingDevice
+            ? t(
+                `${pendingDevice.name} cihazı, gözlemleri, görevleri, zamanlamaları ve tüm analizleri silinsin mi?`,
+                `Delete ${pendingDevice.name}, its observations, tasks, schedules and all analyses?`,
+              )
+            : ""
+        }
+        confirmLabel={t("Sil", "Delete")}
+        cancelLabel={t("Vazgeç", "Cancel")}
+        busy={deleteBusy}
+        onCancel={() => {
+          if (!deleteBusy) setPendingDevice(null);
+        }}
+        onConfirm={async () => {
+          if (!pendingDevice) return;
+          setDeleteBusy(true);
+          try {
+            await api("devices/" + pendingDevice.id, "DELETE");
+            const wasSelected = device === String(pendingDevice.id);
+            setPendingDevice(null);
+            await refresh(wasSelected ? "" : device);
+            msg(t("Cihaz silindi.", "Device deleted."));
+          } catch (error) {
+            msg(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
+          } finally {
+            setDeleteBusy(false);
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={pendingRestore !== null}
+        title={t("Yedeği geri yükle", "Restore backup")}
+        message={t(
+          "Mevcut portal verileri bu yedekle değiştirilsin mi? Bu işlem geri alınamaz.",
+          "Replace current portal data with this backup? This cannot be undone.",
+        )}
+        confirmLabel={t("Geri yükle", "Restore")}
+        cancelLabel={t("Vazgeç", "Cancel")}
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setPendingRestore(null);
+        }}
+        onConfirm={async () => {
+          if (!pendingRestore) return;
+          setBusy(true);
+          try {
+            await api("restore", "POST", pendingRestore);
+            setPendingRestore(null);
+            await refresh("");
+            msg(
+              t(
+                "Yedek geri yüklendi. Oturumunuz kapandıysa yeniden giriş yapın.",
+                "Backup restored. Sign in again if your session ended.",
+              ),
+            );
+          } catch (error) {
+            msg(errors[(error as Error).message] || t("Geri yüklenemedi", "Restore failed"));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
       {resetOpen && (
         <dialog open className="reset-dialog">
           <form
@@ -1453,7 +1603,7 @@ function App() {
               }
             }}
           >
-            <h2>{t("Tüm verileri sıfırla", "Reset all data")}</h2>
+            <CardHeading mark="data">{t("Tüm verileri sıfırla", "Reset all data")}</CardHeading>
             <p>
               {t(
                 "Bu işlem geri alınamaz. Devam etmek için RESET_ALL_DATA yazın.",

@@ -93,6 +93,31 @@ def test_analysis_pipeline_reports_firmware_vulnerabilities_and_mitre_tactics() 
     assert tactic_url("TA0005").endswith("/tactics/TA0005/")
 
 
+def test_password_policy_inventory_and_advanced_finding_policy_links() -> None:
+    coverage = Path(__file__).parent / "samples" / "coverage.conf"
+    policy = analyze_backup(coverage.read_bytes()).coverage["system"]["password_policy"]
+    assert policy["configured"] is True and policy["enabled"] is True
+    assert policy["min_length"] == 8
+    assert policy["complexity"] is False
+    result = analyze_backup(SAMPLE.read_bytes())
+    linked = [
+        finding
+        for finding in result.findings
+        if finding.category.value
+        in {"transitive_access", "trust_boundary_mismatch", "implicit_trust", "blast_radius"}
+    ]
+    assert linked
+    assert any(finding.affected_policies for finding in linked)
+    matched = next(
+        finding
+        for finding in linked
+        if finding.category.value in {"transitive_access", "trust_boundary_mismatch"}
+        and finding.affected_policies
+    )
+    assert matched.details["path_policies"]
+    assert all(item["policy_id"] for item in matched.details["path_policies"])
+
+
 def test_mitre_annotation_populates_techniques_and_tactics() -> None:
     finding = Finding(
         id="T-1",

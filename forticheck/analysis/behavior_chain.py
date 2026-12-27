@@ -6,7 +6,6 @@ Detects transit paths where intermediate zones enable A -> C without direct A->C
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import networkx as nx
 
@@ -58,6 +57,15 @@ class BehaviorChainEngine:
 
         for zone, count in sorted(bridge_scores.items(), key=lambda x: -x[1])[:3]:
             if count >= 5:
+                related = {
+                    str(edge.get("policy_id") or "")
+                    for edge in [
+                        *graph.get_outgoing_policies(zone),
+                        *graph.get_incoming_policies(zone),
+                    ]
+                    if edge.get("policy_id")
+                }
+                policy_ids = sorted(related)
                 findings.append(Finding(
                     id=f"BEHAVIOR-BRIDGE-{zone}",
                     category=FindingCategory.BEHAVIOR_CHAIN,
@@ -67,9 +75,10 @@ class BehaviorChainEngine:
                         f"Zone '{zone}' acts as transit for {count}+ indirect access paths. "
                         "Compromise enables lateral movement to multiple zones."
                     ),
+                    affected_policies=policy_ids,
                     affected_zones=[zone],
                     remediation="Review policies through this zone. Consider segmentation.",
-                    details={"transit_count": count},
+                    details={"transit_count": count, "policies": policy_ids},
                 ))
 
         logger.info("Behavior chain analysis: %d findings", len(findings))

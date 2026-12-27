@@ -6,7 +6,6 @@ Scores each zone by: if compromised, how likely is lateral movement to sensitive
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from forticheck.graph.builder import SecurityGraph
 from forticheck.models.canonical import Device
@@ -61,6 +60,13 @@ class LateralMovementEngine:
 
             if score >= 60:
                 severity = Severity.HIGH if score >= 80 else Severity.MEDIUM
+                related_policies = list(
+                    dict.fromkeys(
+                        str(edge.get("policy_id") or "")
+                        for edge in graph.get_outgoing_policies(node)
+                        if edge.get("policy_id")
+                    )
+                )
                 findings.append(Finding(
                     id=f"LATERAL-{node}",
                     category=FindingCategory.LATERAL_MOVEMENT,
@@ -72,6 +78,7 @@ class LateralMovementEngine:
                         f"Sensitive services exposed: {sensitive_exposure}. "
                         f"Likelihood score: {score:.0f}."
                     ),
+                    affected_policies=related_policies,
                     affected_zones=[node] + reachable_high[:3],
                     remediation="Reduce zone reachability. Restrict sensitive services. Apply segmentation.",
                     details={
@@ -79,6 +86,7 @@ class LateralMovementEngine:
                         "reachable_count": len(reachable),
                         "high_trust_reachable": len(reachable_high),
                         "sensitive_exposure": sensitive_exposure,
+                        "policies": related_policies,
                     },
                 ))
 

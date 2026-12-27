@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { CardHeading } from "./marks";
 import { Dashboard, Translate, downloadUrl } from "./shared";
 
 export function ReportsPage({
@@ -43,7 +44,7 @@ export function ReportsPage({
   return (
     <>
       <section className="card">
-        <h2>{t("Rapor dışa aktarma", "Report export")}</h2>
+        <CardHeading mark="reports">{t("Rapor dışa aktarma", "Report export")}</CardHeading>
         <p>
           {t(
             "Seçilen cihaz veya tüm filo için aynı veriden HTML, PDF, Excel ve Word raporu üretin.",
@@ -100,7 +101,7 @@ export function ReportsPage({
         </div>
       </section>
       <section className="card">
-        <h2>{t("Arşivlenmiş raporlar", "Archived reports")}</h2>
+        <CardHeading mark="analyses">{t("Arşivlenmiş raporlar", "Archived reports")}</CardHeading>
         <p>
           {t(
             "Tek tek analizlerin dosyaları Analizler sayfasında indirilebilir.",

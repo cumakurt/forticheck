@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { CardHeading } from "./marks";
 import { Translate, api, stamp } from "./shared";
 
 type AuditRow = { id: number; actor: string; event: string; target: string; occurred: string };
@@ -65,9 +66,9 @@ export function AuditPage({
   return (
     <section className="card">
       <div className="row">
-        <h2>
+        <CardHeading mark="audit">
           {t("Denetim kaydı", "Audit log")} · {total}
-        </h2>
+        </CardHeading>
         <button type="button" className="plain" onClick={exportCsv}>
           CSV
         </button>

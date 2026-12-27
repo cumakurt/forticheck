@@ -224,6 +224,44 @@ export function text(value: unknown) {
   return String(value);
 }
 
+export function DetailDialog({
+  open,
+  title,
+  onClose,
+  children,
+  wide,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && !ref.current?.open) ref.current?.showModal();
+    if (!open && ref.current?.open) ref.current?.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className={"detail-dialog" + (wide ? " wide" : "")}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <div className="dialog-head">
+        <h2>{title}</h2>
+        <button type="button" className="plain" onClick={onClose} aria-label="Kapat / Close">
+          ×
+        </button>
+      </div>
+      <div className="detail-dialog-body">{children}</div>
+    </dialog>
+  );
+}
+
 export function ConfirmDialog({
   open,
   title,

@@ -36,6 +36,12 @@ class TransitiveAccessEngine:
             src_trust = graph.get_trust_level(src)
             dst_trust = graph.get_trust_level(dst)
             trust_delta = dst_trust - src_trust
+            path_policies = graph.get_path_policies(src, dst)
+            policy_ids = list(
+                dict.fromkeys(
+                    str(item.get("policy_id") or "") for item in path_policies if item.get("policy_id")
+                )
+            )
 
             pairs_data.append({
                 "source": src,
@@ -43,6 +49,8 @@ class TransitiveAccessEngine:
                 "path_depth": depth,
                 "src_trust": src_trust,
                 "dst_trust": dst_trust,
+                "policies": policy_ids,
+                "path_policies": path_policies,
             })
 
             severity = Severity.INFO
@@ -63,12 +71,15 @@ class TransitiveAccessEngine:
                     f"but access is possible via {depth}-hop policy chain. "
                     f"Trust delta: {trust_delta}."
                 ),
+                affected_policies=policy_ids,
                 affected_zones=[src, dst],
                 remediation="Review policy chain. Consider explicit deny or segmentation.",
                 details={
                     "path_depth": depth,
                     "src_trust": src_trust,
                     "dst_trust": dst_trust,
+                    "policies": policy_ids,
+                    "path_policies": path_policies,
                 },
             ))
 

@@ -57,11 +57,19 @@ class BlastRadiusEngine:
                             if svcs & SENSITIVE_SERVICES:
                                 sensitive_count += len(svcs & SENSITIVE_SERVICES)
 
+            related_policies = list(
+                dict.fromkeys(
+                    str(edge.get("policy_id") or "")
+                    for edge in graph.get_outgoing_policies(node)
+                    if edge.get("policy_id")
+                )
+            )
             blast_map[node] = {
                 "reachable_count": len(reachable),
                 "reachable_zones": list(reachable),
                 "sensitive_service_exposure": sensitive_count,
                 "trust_level": trust,
+                "policies": related_policies,
             }
 
             # High blast radius = critical finding
@@ -75,6 +83,7 @@ class BlastRadiusEngine:
                         f"Zone '{node}' (trust={trust}) can reach {len(reachable)} zones. "
                         "Compromise would enable broad lateral movement."
                     ),
+                    affected_policies=related_policies,
                     affected_zones=[node] + list(reachable)[:5],
                     remediation="Reduce zone-to-zone policy count. Apply micro-segmentation.",
                     details=blast_map[node],
@@ -89,6 +98,7 @@ class BlastRadiusEngine:
                         f"From zone '{node}', {len(reachable)} zones are reachable. "
                         f"Sensitive services exposed: {sensitive_count}."
                     ),
+                    affected_policies=related_policies,
                     affected_zones=[node],
                     remediation="Review policies. Limit transitive access.",
                     details=blast_map[node],

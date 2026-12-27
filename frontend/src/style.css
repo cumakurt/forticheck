@@ -582,6 +582,19 @@ td .plain {
 button.inspect-stat {
   width: 100%;
 }
+.inspect-stat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inspect-stat-head .fc-mark {
+  width: 27px;
+  height: 27px;
+}
+.downloads button .fc-mark {
+  width: 17px;
+  height: 17px;
+}
 .inspect-stat strong {
   font-size: 26px;
   letter-spacing: -0.8px;
@@ -1424,6 +1437,164 @@ dialog form > button {
 :where(button, a, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--primary, #275ddc);
   outline-offset: 2px;
+}
+dialog.detail-dialog {
+  width: min(860px, 96vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 22px;
+}
+dialog.detail-dialog.wide {
+  width: min(1040px, 96vw);
+}
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.dialog-head h2 {
+  font-size: 18px;
+  line-height: 1.3;
+}
+.dialog-head button {
+  padding: 4px 10px;
+  font-size: 20px;
+  line-height: 1;
+  box-shadow: none;
+}
+.dialog-head button:hover {
+  transform: none;
+}
+.detail-dialog-body {
+  display: grid;
+  gap: 14px;
+}
+.detail-dialog-body p {
+  color: #3b4c63;
+}
+.detail-grid.compact {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.clickable-row {
+  cursor: pointer;
+}
+.clickable-row:hover td {
+  background: #f4f8ff;
+}
+.clickable-card {
+  cursor: pointer;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: white;
+  color: inherit;
+  box-shadow: none;
+}
+.clickable-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  transform: none;
+}
+.rule-detail {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.rule-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rule-detail .selector-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.heading-with-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fc-mark {
+  display: block;
+  flex: none;
+}
+.stat .stat-icon,
+.stat:nth-child(n) .stat-icon {
+  background: transparent;
+  width: 46px;
+  height: 46px;
+}
+.stat .stat-icon .fc-mark,
+.stat:nth-child(n) .stat-icon .fc-mark {
+  width: 38px;
+  height: 38px;
+}
+.app aside button .fc-mark {
+  width: 21px;
+  height: 21px;
+}
+.ng-finding-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ng-finding {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-weight: 500;
+  width: 100%;
+}
+.ng-finding small {
+  grid-column: 2;
+  color: var(--soft);
+}
+button.chip {
+  border: 0;
+  cursor: pointer;
+  box-shadow: none;
+}
+button.chip:hover {
+  transform: none;
+  filter: brightness(0.96);
+}
+button.chip.clickable-chip:hover {
+  background: #dce8ff;
+}
+.detail-list {
+  display: grid;
+  grid-template-columns: minmax(110px, 180px) minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+}
+.detail-list dt {
+  color: var(--soft);
+  font-weight: 600;
+}
+.detail-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ref-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .detail-grid.compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .detail-list {
+    grid-template-columns: 1fr;
+  }
 }
 .mitre-row {
   display: flex;

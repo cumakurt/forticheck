@@ -53,6 +53,7 @@ async function run() {
     await page.fill('input[name="name"]', "tester");
     await page.fill('input[name="password"]', "local browser fixture");
     await button("Oturum aç").click();
+    await page.getByText("v2.0.0").waitFor();
     const conf = readFileSync("tests/samples/rule_review.conf");
     async function upload(name) {
       await button("Yedek yükle", page.locator("header")).click();
@@ -75,6 +76,9 @@ async function run() {
     await page.getByText("Analiz arşivi · 2", { exact: true }).waitFor();
     assert.equal(await page.locator("tbody tr").count(), 2);
     await button("Aç").last().click();
+    await page.locator(".inspect-stat .fc-mark").first().waitFor();
+    assert.equal(await page.locator(".inspect-stats .inspect-stat .fc-mark").count(), 6);
+    assert.ok((await page.locator(".downloads button .fc-mark").count()) >= 5);
     await button("Kural denetimi").click();
     await button("Karar çakışması · 1").click();
     await page.locator("details.finding summary").click();
@@ -139,9 +143,35 @@ async function run() {
     const nvdLink = page.locator('a[href="https://nvd.nist.gov/vuln/detail/CVE-2024-21762"]').first();
     await nvdLink.waitFor();
     assert.equal(await nvdLink.getAttribute("target"), "_blank");
+    await page.locator("tbody tr", { hasText: "CVE-2024-21762" }).click();
+    const cveDialog = page.locator("dialog.detail-dialog[open]");
+    await cveDialog.waitFor();
+    await cveDialog.getByText("Etkilenen FortiOS sürümleri").waitFor();
+    await cveDialog.getByText("Önerilen işlem").waitFor();
+    await cveDialog.locator(".dialog-head button").click();
+    await cveDialog.waitFor({ state: "detached" });
     await page.locator(".section-nav button", { hasText: /^Bulgular$/ }).click();
     await page.locator('a.mitre-link[target="_blank"]').first().waitFor();
     await page.locator('a.tactic-link[target="_blank"]').first().waitFor();
+    await page.locator(".section-nav button", { hasText: /^İleri analiz$/ }).click();
+    await page.locator("button.ng-finding").first().click();
+    await cveDialog.waitFor();
+    await cveDialog.getByText("İlgili kurallar").waitFor();
+    assert.ok((await cveDialog.locator(".rule-detail").count()) > 0);
+    await cveDialog.locator(".dialog-head button").click();
+    await cveDialog.waitFor({ state: "detached" });
+    await button("Genel bakış", page.locator("aside")).click();
+    await page.locator(".stats button", { hasText: "CVE" }).click();
+    await page.waitForURL(/#\/analyses\/\d+\/vulnerabilities/);
+    await page.getByRole("heading", { name: "Yazılım sürümü zafiyetleri" }).waitFor();
+    await nav("Cihazlar");
+    await page
+      .locator("tbody tr", { hasText: "FirmwareFW" })
+      .getByRole("button", { name: "Sil", exact: true })
+      .click();
+    await page.locator("dialog[open] button", { hasText: "Sil" }).click();
+    await page.getByText("Cihaz silindi.").waitFor();
+    await page.getByRole("button", { name: "FirmwareFW", exact: true }).waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
     console.log("Portal desktop, mobile, MITRE link and vulnerability checks passed");
   } catch (e) {

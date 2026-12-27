@@ -722,18 +722,31 @@ class CoverageAnalyzer:
     def _system(self, parser, findings) -> dict[str, Any]:
         glob = _settings(parser, "system global")
         password = _settings(parser, "system password-policy")
-        private = _on(glob.get("private-data-encryption"), "disable")
-        complexity = all(
-            _on(password.get(flag), "disable")
-            for flag in ("min-upper-case-letter", "min-lower-case-letter", "min-number", "min-non-alphanumeric")
-            if password
-        ) if password else False
+
+        def count(field: str) -> int:
+            try:
+                return max(0, int(password.get(field) or 0))
+            except (TypeError, ValueError):
+                return 0
+
+        password_enabled = bool(password) and _text(password.get("status", "disable")).lower() not in {
+            "disable",
+            "disabled",
+        }
+        min_length = count("min-length")
+        upper = count("min-upper-case-letter")
+        lower = count("min-lower-case-letter")
+        number = count("min-number")
+        special = count("min-non-alphanumeric")
+        complexity = password_enabled and min(upper, lower, number, special) > 0
+        password_expires = password_enabled and _on(password.get("expire-status"), "disable")
         expire = 0
-        if password and _on(password.get("expire-status"), "disable"):
+        if password_expires:
             try:
                 expire = int(password.get("expire-day") or 0)
             except (TypeError, ValueError):
                 expire = 0
+        private = _on(glob.get("private-data-encryption"), "disable")
         if password and not complexity:
             findings.append(
                 _finding(
@@ -773,6 +786,18 @@ class CoverageAnalyzer:
             "private_data_encryption": private,
             "password_complexity": complexity,
             "password_expire_days": expire,
+            "password_policy": {
+                "configured": bool(password),
+                "enabled": password_enabled,
+                "min_length": min_length,
+                "min_upper": upper,
+                "min_lower": lower,
+                "min_number": number,
+                "min_non_alphanumeric": special,
+                "complexity": complexity,
+                "expire_enabled": password_expires,
+                "expire_days": expire,
+            },
             "admin_ssh_v1": ssh_v1,
             "inspection_mode": _text(_settings(parser, "system settings").get("inspection-mode")),
         }

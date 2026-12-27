@@ -7,6 +7,7 @@ This graph is the foundation for attack path simulation and exposure analysis.
 from __future__ import annotations
 
 import logging
+from itertools import pairwise
 from typing import Any
 
 import networkx as nx
@@ -277,3 +278,26 @@ class SecurityGraph:
             )
         except (nx.NetworkXNoPath, nx.NodeNotFound):
             return []
+
+    def get_path_policies(self, source: str, target: str, cutoff: int = 10) -> list[dict[str, Any]]:
+        """Return policy edges along the shortest source-to-target path."""
+        try:
+            path = nx.shortest_path(self.graph, source, target)
+        except (nx.NetworkXNoPath, nx.NodeNotFound):
+            return []
+        if len(path) < 2 or len(path) - 1 > cutoff:
+            return []
+        rows: list[dict[str, Any]] = []
+        for left, right in pairwise(path):
+            edges = self.graph.get_edge_data(left, right) or {}
+            for data in edges.values():
+                rows.append(
+                    {
+                        "source": left,
+                        "destination": right,
+                        "policy_id": data.get("policy_id", ""),
+                        "policy_name": data.get("policy_name", ""),
+                        "services": data.get("services", []),
+                    }
+                )
+        return rows

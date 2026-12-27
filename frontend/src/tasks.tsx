@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { CardHeading } from "./marks";
 import { Task, Translate, api } from "./shared";
 
 export function TasksPage({
@@ -114,9 +115,9 @@ export function TasksPage({
   return (
     <section className="card">
       <div className="row">
-        <h2>
+        <CardHeading mark="tasks">
           {t("Görevler", "Tasks")} · {visible.length} / {tasks.length}
-        </h2>
+        </CardHeading>
         <button type="button" className="plain" onClick={exportCsv}>
           CSV
         </button>

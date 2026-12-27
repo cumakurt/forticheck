@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { CardHeading } from "./marks";
 import { Chart, Translate, text } from "./shared";
 
 type Rule = {
@@ -483,9 +484,9 @@ export function Rules({
   }
   return (
     <section className="card rule-board">
-      <h2>
+      <CardHeading mark="rules">
         {t("Kural denetimi", "Rule review")} · {rows.length} / {rules.length}
-      </h2>
+      </CardHeading>
       <p>
         {!audit
           ? t(

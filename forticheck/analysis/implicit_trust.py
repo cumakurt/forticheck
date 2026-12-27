@@ -21,6 +21,24 @@ MGMT_KEYWORDS = {"mgmt", "management", "admin", "ha-mgmt"}
 VPN_SENSITIVE = {"RDP", "SMB", "SSH", "TELNET", "WINRM", "3389", "445", "22", "23"}
 
 
+def _related_policies(device: Device, names: set[str]) -> list[str]:
+    wanted = {name.lower() for name in names if name}
+    found: list[str] = []
+    for policy in device.all_policies:
+        selectors = {
+            value.lower()
+            for value in [
+                *policy.source_zones,
+                *policy.destination_zones,
+                *policy.source_addresses,
+                *policy.destination_addresses,
+            ]
+        }
+        if wanted & selectors:
+            found.append(policy.id)
+    return list(dict.fromkeys(found))
+
+
 class ImplicitTrustEngine:
     """Detect implicit trust channels not visible in policy rules."""
 
@@ -40,6 +58,7 @@ class ImplicitTrustEngine:
                     "interfaces": zone.interfaces,
                     "trust_level": zone.trust_level,
                 })
+                related = _related_policies(device, {zone.name, *zone.interfaces})
                 findings.append(Finding(
                     id=f"IMPLICIT-SAMEZONE-{zone.name}",
                     category=FindingCategory.IMPLICIT_TRUST,
@@ -49,9 +68,10 @@ class ImplicitTrustEngine:
                         f"Zone '{zone.name}' contains {len(zone.interfaces)} interfaces. "
                         "Traffic between same-zone interfaces may bypass policy inspection."
                     ),
+                    affected_policies=related,
                     affected_zones=[zone.name],
                     remediation="Consider micro-segmentation within the zone or interface-level policies.",
-                    details={"interfaces": zone.interfaces},
+                    details={"interfaces": zone.interfaces, "policies": related},
                 ))
 
         # 2) Management interface trust leakage
@@ -63,6 +83,9 @@ class ImplicitTrustEngine:
                     "interface": iface.name,
                     "zone": iface.zone or "unassigned",
                 })
+                related = _related_policies(
+                    device, {iface.name, iface.zone or ""}
+                )
                 findings.append(Finding(
                     id=f"IMPLICIT-MGMT-{iface.name}",
                     category=FindingCategory.IMPLICIT_TRUST,
@@ -72,8 +95,10 @@ class ImplicitTrustEngine:
                         f"Management interface '{iface.name}' is a privileged access point. "
                         "Compromise grants potential network access. Restrict to trusted hosts."
                     ),
+                    affected_policies=related,
+                    affected_zones=[iface.zone] if iface.zone else [],
                     remediation="Restrict management access to specific trusted hosts. Use MFA.",
-                    details={"interface": iface.name, "zone": iface.zone},
+                    details={"interface": iface.name, "zone": iface.zone, "policies": related},
                 ))
 
         # 3) VPN implicit access (split-tunnel, broad phase2)
@@ -87,6 +112,7 @@ class ImplicitTrustEngine:
                 "split_tunnel": split_tunnel,
             })
             if split_tunnel:
+                related = _related_policies(device, {tunnel.name})
                 findings.append(Finding(
                     id=f"IMPLICIT-VPN-{tunnel.name}",
                     category=FindingCategory.IMPLICIT_TRUST,
@@ -96,8 +122,9 @@ class ImplicitTrustEngine:
                         f"VPN tunnel '{tunnel.name}' uses split-tunnel. "
                         "Clients can reach internal networks without firewall inspection."
                     ),
+                    affected_policies=related,
                     remediation="Disable split-tunnel or restrict VPN routes to required subnets only.",
-                    details={"tunnel": tunnel.name},
+                    details={"tunnel": tunnel.name, "policies": related},
                 ))
 
         logger.info("Implicit trust analysis: %d findings", len(findings))

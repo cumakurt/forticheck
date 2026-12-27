@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Chart, Translate, api, pct, text } from "./shared";
+import { Chart, DetailDialog, Translate, api, pct, text } from "./shared";
+import { CardHeading, Mark, type MarkName } from "./marks";
 
 export const LEVELS = ["critical", "high", "medium", "low", "info"] as const;
 export const TONE: Record<string, string> = {
@@ -432,16 +433,31 @@ export function AnalyzeBoard({
   return (
     <>
       <div className="inspect-stats">
-        {[
-          [t("Politikalar", "Policies"), payload?.total_policies, "findings"],
-          [t("Arayüzler", "Interfaces"), payload?.total_interfaces, "interfaces"],
-          [t("Güvenlik bölgeleri", "Security zones"), payload?.total_zones, "zones"],
-          [t("Rotalar", "Routes"), payload?.total_routes, "ruleset"],
-          [t("Kullanıcılar", "Users"), payload?.total_users, "users"],
-          ["VPN", payload?.total_vpn_tunnels, "vpn"],
-        ].map(([label, value, section]) => (
-          <button key={String(label)} type="button" className="card inspect-stat" onClick={() => onSection(String(section))}>
-            <small>{label}</small>
+        {(
+          [
+            [t("Politikalar", "Policies"), payload?.total_policies, "findings", "policies"],
+            [t("Arayüzler", "Interfaces"), payload?.total_interfaces, "interfaces", "interfaces"],
+            [
+              t("Güvenlik bölgeleri", "Security zones"),
+              payload?.total_zones,
+              "zones",
+              "zones",
+            ],
+            [t("Rotalar", "Routes"), payload?.total_routes, "ruleset", "routes"],
+            [t("Kullanıcılar", "Users"), payload?.total_users, "users", "users"],
+            ["VPN", payload?.total_vpn_tunnels, "vpn", "vpn"],
+          ] as [string, number | undefined, string, MarkName][]
+        ).map(([label, value, section, mark]) => (
+          <button
+            key={String(label)}
+            type="button"
+            className="card inspect-stat"
+            onClick={() => onSection(String(section))}
+          >
+            <span className="inspect-stat-head">
+              <Mark name={mark} size={27} />
+              <small>{label}</small>
+            </span>
             <strong>{value ?? "—"}</strong>
           </button>
         ))}
@@ -449,7 +465,7 @@ export function AnalyzeBoard({
       <div className="inspect-grid">
         <section className="card">
           <div className="row">
-            <h2>{t("Cihaz risk puanı", "Device risk score")}</h2>
+            <CardHeading mark="risk">{t("Cihaz risk puanı", "Device risk score")}</CardHeading>
             <span className={"tag tone-" + copy.tone}>{copy.level}</span>
           </div>
           <Chart className="gauge" options={gauge} />
@@ -461,7 +477,7 @@ export function AnalyzeBoard({
         </section>
         <section className="card">
           <div className="row">
-            <h2>{t("Öneme göre bulgular", "Findings by severity")}</h2>
+            <CardHeading mark="findings">{t("Öneme göre bulgular", "Findings by severity")}</CardHeading>
             <button type="button" className="plain" onClick={() => onSection("findings")}>
               {t("Tümünü gör", "View all")}
             </button>
@@ -504,7 +520,7 @@ export function AnalyzeBoard({
       <div className="inspect-grid">
         <section className="card">
           <div className="row">
-            <h2>{t("Kategoriye göre bulgular", "Findings by category")}</h2>
+            <CardHeading mark="findings">{t("Kategoriye göre bulgular", "Findings by category")}</CardHeading>
             <small>
               {categories.length} {t("kategori", "categories")}
             </small>
@@ -528,7 +544,7 @@ export function AnalyzeBoard({
           </div>
         </section>
         <section className="card">
-          <h2>{t("Değerlendirme metrikleri", "Assessment metrics")}</h2>
+          <CardHeading mark="coverage">{t("Değerlendirme metrikleri", "Assessment metrics")}</CardHeading>
           <Meter label={t("CIS uyumu", "CIS compliance")} value={cis} tone={cis != null && cis < 50 ? "red" : "blue"} />
           <Meter
             label={t("Kontrol düzlemi", "Control plane")}
@@ -796,7 +812,7 @@ export function PathBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       {!!(topology.nodes || payload?.zones || []).length && (
         <section className="card">
-          <h2>{t("Ağ topolojisi", "Network topology")}</h2>
+          <CardHeading mark="network">{t("Ağ topolojisi", "Network topology")}</CardHeading>
           <p>
             {t(
               "Düğümler bölgeleri, çizgiler politika geçişlerini gösterir. Yakınlaştırıp sürükleyebilirsiniz.",
@@ -832,7 +848,7 @@ export function PathBoard({ t, payload }: { t: Translate; payload: any }) {
         </div>
       </div>
       <section className="card">
-        <h2>{t("Yol risk puanları", "Path risk scores")}</h2>
+        <CardHeading mark="nextgen">{t("Yol risk puanları", "Path risk scores")}</CardHeading>
         <Chart options={scores} />
       </section>
       {paths.map((path: any) => (
@@ -912,7 +928,7 @@ export function ExposureBoard({ t, payload }: { t: Translate; payload: any }) {
   };
   return (
     <section className="card">
-      <h2>{t("Bölgeler arası maruziyet matrisi", "Zone-to-zone exposure matrix")}</h2>
+      <CardHeading mark="targets">{t("Bölgeler arası maruziyet matrisi", "Zone-to-zone exposure matrix")}</CardHeading>
       <p>
         {t("Aktif bölgeler:", "Active zones:")} {text(payload?.active_zones)}
       </p>
@@ -1038,7 +1054,7 @@ export function ZoneBoard({
   return (
     <>
       <section className="card">
-        <h2>{t("Bölge güven seviyeleri", "Zone trust levels")}</h2>
+        <CardHeading mark="coverage">{t("Bölge güven seviyeleri", "Zone trust levels")}</CardHeading>
         {zones.length ? (
           <Chart options={chart} onPick={(params) => setPicked(String(params.name || ""))} />
         ) : (
@@ -1180,7 +1196,7 @@ export function InterfaceBoard({ t, payload }: { t: Translate; payload: any }) {
   return (
     <>
       <section className="card">
-        <h2>{t("Arayüz türleri", "Interface types")}</h2>
+        <CardHeading mark="network">{t("Arayüz türleri", "Interface types")}</CardHeading>
         {rows.length ? <Chart className="donut" options={chart} /> : <p>{t("Arayüz yok.", "No interfaces.")}</p>}
       </section>
       <section className="card">
@@ -1217,6 +1233,23 @@ export function UserBoard({ t, payload }: { t: Translate; payload: any }) {
   const admins = payload?.admin_users || [];
   const users = payload?.users || [];
   const groups = payload?.user_groups || [];
+  const system = payload?.coverage?.system || {};
+  const passwordPolicy =
+    system.password_policy || {
+      configured: false,
+      enabled: false,
+      min_length: 0,
+      min_upper: 0,
+      min_lower: 0,
+      min_number: 0,
+      min_non_alphanumeric: 0,
+      complexity: Boolean(system.password_complexity),
+      expire_enabled: Number(system.password_expire_days || 0) > 0,
+      expire_days: Number(system.password_expire_days || 0),
+    };
+  const effectivePolicy = (user: any) =>
+    user.password_policy ||
+    (passwordPolicy.enabled ? t("Sistem politikası", "System policy") : "—");
   const withMfa = admins.filter((user: any) => user.two_factor).length;
   const chart = useMemo(
     () => ({
@@ -1238,7 +1271,7 @@ export function UserBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Yönetici MFA durumu", "Administrator MFA status")}</h2>
+          <CardHeading mark="accounts">{t("Yönetici MFA durumu", "Administrator MFA status")}</CardHeading>
           <Chart className="donut" options={chart} />
         </section>
         <section className="card">
@@ -1259,12 +1292,76 @@ export function UserBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
+        <h2>
+          <span className="heading-with-mark">
+            <Mark name="password" size={24} />
+            {t("Parola politikası", "Password policy")}
+          </span>
+        </h2>
+        <p>
+          {!passwordPolicy.configured
+            ? t(
+                "Yedekte system password-policy bölümü yok; varsayılan kurallar geçerlidir.",
+                "The backup has no system password-policy section; default rules apply.",
+              )
+            : passwordPolicy.enabled
+              ? t("Sistem parola politikası etkin.", "System password policy is enabled.")
+              : t("Sistem parola politikası devre dışı.", "System password policy is disabled.")}
+        </p>
+        <div className="detail-grid compact">
+          <div>
+            <small>{t("Durum", "Status")}</small>
+            <strong>
+              <span className={"tag " + (passwordPolicy.enabled ? "green" : "red")}>
+                {passwordPolicy.enabled ? t("Etkin", "Enabled") : t("Kapalı", "Disabled")}
+              </span>
+            </strong>
+          </div>
+          <div>
+            <small>{t("Asgari uzunluk", "Minimum length")}</small>
+            <strong>{passwordPolicy.min_length ?? 0}</strong>
+          </div>
+          <div>
+            <small>{t("Büyük harf", "Upper case")}</small>
+            <strong>{passwordPolicy.min_upper ?? 0}</strong>
+          </div>
+          <div>
+            <small>{t("Küçük harf", "Lower case")}</small>
+            <strong>{passwordPolicy.min_lower ?? 0}</strong>
+          </div>
+          <div>
+            <small>{t("Rakam", "Number")}</small>
+            <strong>{passwordPolicy.min_number ?? 0}</strong>
+          </div>
+          <div>
+            <small>{t("Özel karakter", "Special character")}</small>
+            <strong>{passwordPolicy.min_non_alphanumeric ?? 0}</strong>
+          </div>
+          <div>
+            <small>{t("Karmaşıklık", "Complexity")}</small>
+            <strong>{passwordPolicy.complexity ? t("Var", "Yes") : t("Yok", "No")}</strong>
+          </div>
+          <div>
+            <small>{t("Geçerlilik", "Expiry")}</small>
+            <strong>
+              {passwordPolicy.expire_enabled
+                ? t(`${passwordPolicy.expire_days} gün`, `${passwordPolicy.expire_days} days`)
+                : t("Kapalı", "Off")}
+            </strong>
+          </div>
+          <div>
+            <small>{t("Kullanıcıya özel politika", "Per-user policy")}</small>
+            <strong>{users.filter((item: any) => item.password_policy).length}</strong>
+          </div>
+        </div>
+      </section>
+      <section className="card">
         <h3>{t("Yöneticiler", "Administrators")}</h3>
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                {[t("Ad", "Name"), "MFA", t("Yöntem", "Method"), t("Durum", "Status")].map((heading) => (
+                {[t("Ad", "Name"), "MFA", t("Yöntem", "Method"), t("Durum", "Status"), t("Parola politikası", "Password policy")].map((heading) => (
                   <th key={heading}>{heading}</th>
                 ))}
               </tr>
@@ -1280,6 +1377,7 @@ export function UserBoard({ t, payload }: { t: Translate; payload: any }) {
                   </td>
                   <td>{user.two_factor_method || "—"}</td>
                   <td>{user.status}</td>
+                  <td>{effectivePolicy(user)}</td>
                 </tr>
               ))}
             </tbody>
@@ -1304,7 +1402,7 @@ export function UserBoard({ t, payload }: { t: Translate; payload: any }) {
                   <td>{user.two_factor ? t("Var", "Yes") : t("Yok", "No")}</td>
                   <td>{user.email || "—"}</td>
                   <td>{user.status}</td>
-                  <td>{user.password_policy || "—"}</td>
+                  <td>{effectivePolicy(user)}</td>
                   <td>{user.vpn_access ? t("Var", "Yes") : t("Yok", "No")}</td>
                 </tr>
               )) : (
@@ -1367,7 +1465,7 @@ export function VpnBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("VPN duruşu", "VPN posture")}</h2>
+          <CardHeading mark="password">{t("VPN duruşu", "VPN posture")}</CardHeading>
           {tunnels.length ? <Chart className="donut" options={chart} /> : <p>{t("Tünel yok.", "No tunnels.")}</p>}
         </section>
         <section className="card">
@@ -1476,7 +1574,7 @@ export function CisBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("CIS uyum puanı", "CIS compliance score")}</h2>
+          <CardHeading mark="cis">{t("CIS uyum puanı", "CIS compliance score")}</CardHeading>
           <Chart className="gauge" options={gauge} />
           <p>
             {t(
@@ -1517,11 +1615,81 @@ export function CisBoard({ t, payload }: { t: Translate; payload: any }) {
   );
 }
 
-export function NextgenBoard({ t, payload }: { t: Translate; payload: any }) {
+export function NextgenBoard({
+  t,
+  labels,
+  payload,
+  findings,
+  management,
+  onOpenFinding,
+}: {
+  t: Translate;
+  labels?: Labels;
+  payload: any;
+  findings?: Finding[];
+  management?: any;
+  onOpenFinding?: (findingId: string) => void;
+}) {
   const blast = Object.entries(payload?.blast_radius_map || {}) as [string, any][];
   const lateral = Object.entries(payload?.lateral_movement_scores || {}) as [string, number][];
   const transitive = payload?.transitive_access_pairs || [];
   const implicit = payload?.implicit_trust_findings || [];
+  const [selected, setSelected] = useState<Finding | null>(null);
+  const nextgenCategories = new Set([
+    "implicit_trust",
+    "blast_radius",
+    "segmentation_drift",
+    "transitive_access",
+    "behavior_chain",
+    "trust_boundary_mismatch",
+    "lateral_movement",
+    "policy_complexity",
+    "intent_behavior_gap",
+  ]);
+  const nextgenFindings = useMemo(
+    () => (findings || findingsOf(payload)).filter((finding) => nextgenCategories.has(finding.category)),
+    [findings, payload],
+  );
+  const ruleRecords = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const rule of management?.rule_audit?.rules || []) {
+      map.set(`${rule.vdom}/${rule.id}`, rule);
+      if (!map.has(String(rule.id))) map.set(String(rule.id), rule);
+    }
+    return map;
+  }, [management]);
+  const policyRecords = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const policy of management?.policies || []) {
+      map.set(`${policy.vdom}/${policy.id}`, policy);
+      if (!map.has(String(policy.id))) map.set(String(policy.id), policy);
+    }
+    return map;
+  }, [management]);
+  const selectorLabels: Record<string, string> = {
+    srcintf: t("Giriş arayüzü", "Incoming interface"),
+    dstintf: t("Çıkış arayüzü", "Outgoing interface"),
+    srcaddr: t("Kaynak", "Source"),
+    dstaddr: t("Hedef", "Destination"),
+    service: t("Servis", "Service"),
+  };
+  const policyIds = (finding: Finding): string[] => {
+    const ids = new Set<string>();
+    for (const item of finding.affected_policies || []) ids.add(String(item));
+    const details = (finding.details || {}) as Record<string, any>;
+    for (const item of details.policies || []) ids.add(String(item));
+    for (const item of details.path_policies || []) {
+      if (item?.policy_id) ids.add(String(item.policy_id));
+    }
+    for (const hop of details.hops || []) {
+      const raw = String(hop.policy || hop.policy_id || "");
+      for (const part of raw.split(",")) {
+        if (part.trim()) ids.add(part.trim());
+      }
+    }
+    return [...ids];
+  };
+  const findingFor = (predicate: (finding: Finding) => boolean) => nextgenFindings.find(predicate);
   const blastChart = useMemo(
     () => ({
       grid: { top: 16, left: 36, right: 16, bottom: 40 },
@@ -1542,23 +1710,95 @@ export function NextgenBoard({ t, payload }: { t: Translate; payload: any }) {
     }),
     [lateral],
   );
+  const selectedPolicyIds = selected ? policyIds(selected) : [];
+  const selectedDetails = selected?.details || {};
+  const detailEntries = Object.entries(selectedDetails).filter(
+    ([key]) => !["risk_breakdown", "policies", "path_policies", "hops"].includes(key),
+  );
+  const selectedTactics =
+    selected?.mitre_tactics?.length
+      ? selected.mitre_tactics
+      : Array.from(
+          new Set((selected?.mitre || []).flatMap((item) => MITRE_TECHNIQUES[item]?.[1] || [])),
+        );
+  const findingForBlast = (zone: string) =>
+    findingFor((finding) => finding.id === `BLAST-RADIUS-${zone}`);
+  const findingForLateral = (zone: string) =>
+    findingFor((finding) => finding.id === `LATERAL-${zone}`);
+  const findingForTransitive = (source: string, destination: string) =>
+    findingFor(
+      (finding) =>
+        finding.category === "transitive_access" &&
+        finding.affected_zones?.[0] === source &&
+        finding.affected_zones?.[1] === destination,
+    );
+  const findingForImplicit = (item: any) =>
+    findingFor((finding) => {
+      const details = (finding.details || {}) as Record<string, any>;
+      if (item.zone && (finding.affected_zones || []).includes(item.zone)) return true;
+      if (item.interface && (details.interface === item.interface || (details.interfaces || []).includes(item.interface))) return true;
+      if (item.tunnel && details.tunnel === item.tunnel) return true;
+      return false;
+    });
   return (
     <>
       <section className="card">
-        <h2>{t("İleri analiz", "Advanced analysis")}</h2>
+        <div className="row">
+          <h2>
+            <span className="heading-with-mark">
+              <Mark name="nextgen" size={22} />
+              {t("İleri analiz", "Advanced analysis")}
+            </span>
+          </h2>
+        </div>
         <Meter
           label={t("Segmentasyon etkinliği", "Segmentation effectiveness")}
           value={payload?.segmentation_effectiveness == null ? null : Number(payload.segmentation_effectiveness) * 100}
         />
         <div className="pair">
-          <div className="pair-card">
+          <button
+            type="button"
+            className="pair-card clickable-card"
+            onClick={() => setSelected(findingFor((finding) => finding.category === "transitive_access") || null)}
+          >
             <strong>{transitive.length}</strong>
             <small>{t("Geçişli erişim", "Transitive access")}</small>
-          </div>
-          <div className="pair-card">
+          </button>
+          <button
+            type="button"
+            className="pair-card clickable-card"
+            onClick={() => setSelected(findingFor((finding) => finding.category === "implicit_trust") || null)}
+          >
             <strong>{implicit.length}</strong>
             <small>{t("Örtük güven", "Implicit trust")}</small>
-          </div>
+          </button>
+        </div>
+      </section>
+      <section className="card">
+        <div className="row">
+          <h2>{t("İleri analiz bulguları", "Advanced analysis findings")} · {nextgenFindings.length}</h2>
+          <small>{t("Detay ve ilgili kurallar için bir bulguya tıklayın.", "Click a finding to inspect its related rules.")}</small>
+        </div>
+        {!nextgenFindings.length && <p>{t("İleri analiz bulgusu yok.", "No advanced analysis findings.")}</p>}
+        <div className="ng-finding-list">
+          {nextgenFindings.map((finding) => {
+            const ids = policyIds(finding);
+            return (
+              <button
+                type="button"
+                key={finding.id}
+                className="ng-finding clickable-card"
+                onClick={() => setSelected(finding)}
+              >
+                <span className={"sev-badge " + finding.severity}>{finding.severity}</span>
+                <strong>{finding.title}</strong>
+                <small>
+                  {labels?.[finding.category] || finding.category} · {t("risk", "risk")} {Number(finding.risk_score || 0).toFixed(1)}
+                  {ids.length ? ` · ${ids.length} ${t("kural", "rules")}` : ""}
+                </small>
+              </button>
+            );
+          })}
         </div>
       </section>
       <div className="inspect-grid">
@@ -1583,14 +1823,21 @@ export function NextgenBoard({ t, payload }: { t: Translate; payload: any }) {
               </tr>
             </thead>
             <tbody>
-              {blast.map(([zone, row]) => (
-                <tr key={zone}>
-                  <td>{zone}</td>
-                  <td>{row.reachable_count}</td>
-                  <td>{text(row.sensitive_service_exposure)}</td>
-                  <td>{row.trust_level}</td>
-                </tr>
-              ))}
+              {blast.map(([zone, row]) => {
+                const finding = findingForBlast(zone);
+                return (
+                  <tr
+                    key={zone}
+                    className={finding ? "clickable-row" : ""}
+                    onClick={() => finding && setSelected(finding)}
+                  >
+                    <td>{zone}</td>
+                    <td>{row.reachable_count}</td>
+                    <td>{text(row.sensitive_service_exposure)}</td>
+                    <td>{row.trust_level}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1599,32 +1846,229 @@ export function NextgenBoard({ t, payload }: { t: Translate; payload: any }) {
           <table>
             <thead>
               <tr>
-                {[t("Kaynak", "Source"), t("Hedef", "Destination"), t("Derinlik", "Depth")].map((heading) => (
+                {[t("Kaynak", "Source"), t("Hedef", "Destination"), t("Derinlik", "Depth"), t("Politikalar", "Policies")].map((heading) => (
                   <th key={heading}>{heading}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {transitive.map((row: any, index: number) => (
-                <tr key={index}>
-                  <td>{row.source}</td>
-                  <td>{row.destination}</td>
-                  <td>{row.path_depth}</td>
-                </tr>
-              ))}
+              {transitive.map((row: any, index: number) => {
+                const finding = findingForTransitive(row.source, row.destination);
+                return (
+                  <tr
+                    key={index}
+                    className={finding ? "clickable-row" : ""}
+                    onClick={() => finding && setSelected(finding)}
+                  >
+                    <td>{row.source}</td>
+                    <td>{row.destination}</td>
+                    <td>{row.path_depth}</td>
+                    <td>{text(row.policies || [])}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
         <h3>{t("Örtük güven", "Implicit trust")}</h3>
         <div className="chip-row">
-          {implicit.map((item: any, index: number) => (
-            <span key={index} className="chip">
-              {item.type || item.zone || text(item)}
-            </span>
-          ))}
+          {implicit.map((item: any, index: number) => {
+            const finding = findingForImplicit(item);
+            return (
+              <button
+                type="button"
+                key={index}
+                className={"chip" + (finding ? " clickable-chip" : "")}
+                onClick={() => finding && setSelected(finding)}
+              >
+                {item.type || item.zone || text(item)}
+              </button>
+            );
+          })}
           {!implicit.length && <p>{t("Örtük güven kaydı yok.", "No implicit trust records.")}</p>}
         </div>
       </section>
+      <DetailDialog
+        open={selected !== null}
+        title={selected ? selected.title : ""}
+        wide
+        onClose={() => setSelected(null)}
+      >
+        {selected && (
+          <>
+            <div className="detail-grid compact">
+              <div>
+                <small>{t("Önem", "Severity")}</small>
+                <strong>
+                  <span className={"sev-badge " + selected.severity}>{selected.severity}</span>
+                </strong>
+              </div>
+              <div>
+                <small>{t("Risk", "Risk")}</small>
+                <strong>{Number(selected.risk_score || 0).toFixed(1)}</strong>
+              </div>
+              <div>
+                <small>{t("Kategori", "Category")}</small>
+                <strong>{labels?.[selected.category] || selected.category}</strong>
+              </div>
+              <div>
+                <small>{t("Bölgeler", "Zones")}</small>
+                <strong>{text(selected.affected_zones)}</strong>
+              </div>
+              <div>
+                <small>{t("Etkilenen kurallar", "Affected rules")}</small>
+                <strong>{selectedPolicyIds.length}</strong>
+              </div>
+              <div>
+                <small>ID</small>
+                <strong>{selected.id}</strong>
+              </div>
+            </div>
+            <p>{selected.description}</p>
+            {selected.remediation && (
+              <p className="notice">
+                <b>{t("Önerilen işlem", "Recommended action")}:</b> {selected.remediation}
+              </p>
+            )}
+            {((selected.mitre && selected.mitre.length > 0) || selectedTactics.length > 0) && (
+              <div className="mitre-row">
+                <small>MITRE ATT&CK</small>
+                {selected.mitre?.map((item) => (
+                  <a
+                    key={item}
+                    className="chip mitre-link"
+                    href={techniqueUrl(item)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {item} {MITRE_TECHNIQUES[item]?.[0] || ""}
+                  </a>
+                ))}
+                {selectedTactics.map((item) => (
+                  <a
+                    key={item}
+                    className="chip tactic-link"
+                    href={tacticUrl(item)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {item} {MITRE_TACTICS[item] || ""}
+                  </a>
+                ))}
+              </div>
+            )}
+            {!!detailEntries.length && (
+              <section>
+                <h3>{t("Bulgu ayrıntıları", "Finding details")}</h3>
+                <dl className="detail-list">
+                  {detailEntries.map(([key, value]) => (
+                    <React.Fragment key={key}>
+                      <dt>{key}</dt>
+                      <dd>{text(value)}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              </section>
+            )}
+            <section>
+              <h3>
+                {t("İlgili kurallar", "Related rules")} · {selectedPolicyIds.length}
+              </h3>
+              {!selectedPolicyIds.length && (
+                <p>
+                  {t(
+                    "Bu bulgu için doğrudan politika bağlantısı kayıtlı değil; ayrıntılar ve bölgeler yukarıda listelenir.",
+                    "No direct policy link is recorded for this finding; details and zones are listed above.",
+                  )}
+                </p>
+              )}
+              {selectedPolicyIds.map((policyId) => {
+                const rule = ruleRecords.get(policyId) || ruleRecords.get(`root/${policyId}`);
+                const policy = policyRecords.get(policyId) || policyRecords.get(`root/${policyId}`);
+                const paths = ((selected.details || {}) as Record<string, any>).path_policies || [];
+                const path = paths.find((item: any) => String(item.policy_id) === policyId);
+                return (
+                  <article key={policyId} className="rule-detail">
+                    <div className="rule-detail-head">
+                      <strong>
+                        {rule?.vdom || policy?.vdom || "root"} / #{policyId} {rule?.name || policy?.name || path?.policy_name || ""}
+                      </strong>
+                      {rule?.action && <span className="tag">{rule.action}</span>}
+                      {rule && (
+                        <span className={"tag " + (rule.enabled ? "green" : "")}>
+                          {rule.enabled ? t("Etkin", "Enabled") : t("Devre dışı", "Disabled")}
+                        </span>
+                      )}
+                      {policy?.owner && <span className="chip">{policy.owner}</span>}
+                    </div>
+                    {rule ? (
+                      <>
+                        <p className="muted">
+                          {t("Sıra", "Position")} {rule.position} · {t("Zamanlama", "Schedule")} {rule.schedule || "—"} ·
+                          logtraffic {rule.logging || "—"}
+                        </p>
+                        <div className="selector-list">
+                          {Object.entries(rule.selectors || {}).map(([key, values]: [string, any]) => (
+                            <span key={key} className="selector-chip">
+                              <small>{selectorLabels[key] || key}</small>
+                              <strong>
+                                {(rule.negated || []).includes(key) ? "NOT " : ""}
+                                {text(values)}
+                              </strong>
+                            </span>
+                          ))}
+                        </div>
+                        {!!(rule.qualifiers || []).length && (
+                          <small>{t("Ek alanlar", "Other fields")}: {text(rule.qualifiers)}</small>
+                        )}
+                        {!!(rule.checks || []).length && (
+                          <div className="chip-row">
+                            {(rule.checks || []).map((code: string) => (
+                              <span key={code} className="tag orange">
+                                {code}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      path && (
+                        <p>
+                          {path.source} → {path.destination} · {t("Servisler", "Services")}: {text(path.services)}
+                        </p>
+                      )
+                    )}
+                    {!rule && !path && (
+                      <p className="muted">
+                        {t("Kural ayrıntısı bu raporda saklanmamış.", "Rule details are not stored in this report.")}
+                      </p>
+                    )}
+                    {policy && (
+                      <small>
+                        {t("Sahip", "Owner")}: {policy.owner || "—"} · {t("Onay", "Approval")}: {policy.approved_by || "—"}
+                      </small>
+                    )}
+                  </article>
+                );
+              })}
+            </section>
+            {onOpenFinding && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = selected.id;
+                    setSelected(null);
+                    onOpenFinding(id);
+                  }}
+                >
+                  {t("Bulgu bölümünde aç", "Open in findings")}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </DetailDialog>
     </>
   );
 }
@@ -1686,7 +2130,7 @@ export function ManageBoard({ t, labels, management }: { t: Translate; labels: L
         ))}
       </div>
       <section className="card">
-        <h2>{t("Yönetim metrikleri", "Management metrics")}</h2>
+        <CardHeading mark="coverage">{t("Yönetim metrikleri", "Management metrics")}</CardHeading>
         <Meter label={t("Politika kapsaması", "Policy coverage")} value={management.coverage} />
         <Meter label={t("Yönetişim", "Governance")} value={management.compliance} tone="blue" />
         <p>
@@ -1695,11 +2139,11 @@ export function ManageBoard({ t, labels, management }: { t: Translate; labels: L
       </section>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Kontrol dağılımı", "Check distribution")}</h2>
+          <CardHeading mark="hardening">{t("Kontrol dağılımı", "Check distribution")}</CardHeading>
           {grouped.length ? <Chart className="bars" options={checkChart} /> : <p>{t("Açık kontrol yok.", "No open checks.")}</p>}
         </section>
         <section className="card">
-          <h2>{t("Sertifika durumu", "Certificate status")}</h2>
+          <CardHeading mark="expiry">{t("Sertifika durumu", "Certificate status")}</CardHeading>
           {certs.length ? <Chart className="donut" options={certChart} /> : <p>{t("Sertifika yok.", "No certificates.")}</p>}
         </section>
       </div>
@@ -1766,11 +2210,11 @@ export function DiffBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Değişiklik karışımı", "Change mix")}</h2>
+          <CardHeading mark="trend">{t("Değişiklik karışımı", "Change mix")}</CardHeading>
           <Chart className="donut" options={chart} />
         </section>
         <section className="card">
-          <h2>{t("Değişen alanlar", "Changed fields")}</h2>
+          <CardHeading mark="trend">{t("Değişen alanlar", "Changed fields")}</CardHeading>
           {fieldRows.length ? <Chart className="bars" options={bars} /> : <p>{t("Alan değişikliği yok.", "No field changes.")}</p>}
         </section>
       </div>
@@ -1831,7 +2275,7 @@ export function TargetBoard({ t, payload }: { t: Translate; payload: any }) {
   return (
     <>
       <section className="card">
-        <h2>{t("Hedef IP analizi", "Target IP analysis")}</h2>
+        <CardHeading mark="targets">{t("Hedef IP analizi", "Target IP analysis")}</CardHeading>
         {rows.length ? <Chart className="donut" options={chart} /> : <p>{t("Hedef verilmedi.", "No targets were supplied.")}</p>}
       </section>
       {rows.map((item: any) => (
@@ -1892,7 +2336,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
   return (
     <>
       <section className="card">
-        <h2>{t("İnternet maruziyeti", "Internet exposure")}</h2>
+        <CardHeading mark="network">{t("İnternet maruziyeti", "Internet exposure")}</CardHeading>
         {services.length ? (
           <SimpleTable
             headings={[
@@ -1921,7 +2365,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>VIP / DNAT</h2>
+        <CardHeading mark="nat">VIP / DNAT</CardHeading>
         {vips.length ? (
           <SimpleTable
             headings={[
@@ -1948,7 +2392,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Bölge izolasyonu", "Zone isolation")}</h2>
+        <CardHeading mark="coverage">{t("Bölge izolasyonu", "Zone isolation")}</CardHeading>
         <SimpleTable
           headings={[t("Sınıf", "Class"), t("Bölgeler", "Zones")]}
           rows={[
@@ -1997,7 +2441,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Trafik akışları", "Traffic flows")}</h2>
+        <CardHeading mark="network">{t("Trafik akışları", "Traffic flows")}</CardHeading>
         <div className="inspect-stats compact">
           <div className="inspect-stat">
             <small>{t("Bölge", "Zones")}</small>
@@ -2022,7 +2466,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("En yoğun konuşmacılar", "Top talkers")}</h2>
+        <CardHeading mark="network">{t("En yoğun konuşmacılar", "Top talkers")}</CardHeading>
         {talkers.length ? (
           <SimpleTable
             headings={[t("Bölge", "Zone"), t("Bağlantı", "Connections")]}
@@ -2033,7 +2477,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Kullanılmayan politikalar", "Unused policies")}</h2>
+        <CardHeading mark="rules">{t("Kullanılmayan politikalar", "Unused policies")}</CardHeading>
         {unused.length ? (
           <SimpleTable
             headings={[t("Politika", "Policy"), t("Ad", "Name")]}
@@ -2044,7 +2488,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Statik rotalar", "Static routes")}</h2>
+        <CardHeading mark="network">{t("Statik rotalar", "Static routes")}</CardHeading>
         {routes.length ? (
           <SimpleTable
             headings={["ID", t("Hedef", "Destination"), t("Ağ geçidi", "Gateway"), t("Arayüz", "Interface")]}
@@ -2055,7 +2499,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Politika karmaşıklığı", "Policy complexity")}</h2>
+        <CardHeading mark="nextgen">{t("Politika karmaşıklığı", "Policy complexity")}</CardHeading>
         {complexity.length ? <Chart options={complexityChart} /> : null}
         {complexity.length ? (
           <SimpleTable
@@ -2073,7 +2517,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       {accepted.length > 0 && (
         <section className="card">
-          <h2>{t("Kabul edilen riskler", "Accepted risks")}</h2>
+          <CardHeading mark="findings">{t("Kabul edilen riskler", "Accepted risks")}</CardHeading>
           <SimpleTable
             headings={[t("Bulgu", "Finding"), t("Kategori", "Category"), t("Gerekçe", "Justification")]}
             rows={accepted.map((item: any) => [item.title, item.category, item.justification || "—"])}
@@ -2083,7 +2527,7 @@ export function InventoryBoard({ t, payload }: { t: Translate; payload: any }) {
       {payload?.remediation_script && (
         <section className="card">
           <div className="row">
-            <h2>{t("Düzeltme betiği", "Remediation script")}</h2>
+            <CardHeading mark="reports">{t("Düzeltme betiği", "Remediation script")}</CardHeading>
             <button
               type="button"
               className="plain"
@@ -2155,7 +2599,7 @@ export function WhatIfBoard({
   );
   return (
     <section className="card">
-      <h2>{t("Kural kapatma senaryoları", "Policy disable scenarios")}</h2>
+      <CardHeading mark="targets">{t("Kural kapatma senaryoları", "Policy disable scenarios")}</CardHeading>
       {!!rows.length && <Chart options={chart} />}
       <p>
         {t(
@@ -2300,7 +2744,7 @@ export function Ipv6Board({ t, payload }: { t: Translate; payload: any }) {
         </div>
       </div>
       <section className="card">
-        <h2>{t("IPv6 politikaları", "IPv6 policies")}</h2>
+        <CardHeading mark="network">{t("IPv6 politikaları", "IPv6 policies")}</CardHeading>
         {!policies.length && <p>{t("IPv6 politika yok.", "No IPv6 policies.")}</p>}
         {!!policies.length && (
           <div className="scroll">
@@ -2331,7 +2775,7 @@ export function Ipv6Board({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("IPv6 adresleri", "IPv6 addresses")}</h2>
+        <CardHeading mark="network">{t("IPv6 adresleri", "IPv6 addresses")}</CardHeading>
         {!addresses.length && <p>{t("IPv6 adres nesnesi yok.", "No IPv6 address objects.")}</p>}
         {!!addresses.length && (
           <div className="scroll">
@@ -2446,7 +2890,7 @@ export function VdomBoard({ t, payload }: { t: Translate; payload: any }) {
   };
   return (
     <section className="card">
-      <h2>{t("VDOM özetleri", "VDOM summaries")}</h2>
+      <CardHeading mark="analyses">{t("VDOM özetleri", "VDOM summaries")}</CardHeading>
       <Chart options={chart} />
       <div className="scroll">
         <table>
@@ -2548,7 +2992,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Kontrol düzlemi puanı", "Control plane score")}</h2>
+          <CardHeading mark="hardening">{t("Kontrol düzlemi puanı", "Control plane score")}</CardHeading>
           <Chart className="gauge" options={gauge} />
           <p>
             {t(
@@ -2590,11 +3034,11 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("Alana göre kontroller", "Controls by domain")}</h2>
+        <CardHeading mark="hardening">{t("Alana göre kontroller", "Controls by domain")}</CardHeading>
         {domains.length ? <Chart options={domainChart} /> : <p>{t("Kontrol verisi yok.", "No control data.")}</p>}
       </section>
       <section className="card">
-        <h2>{t("Başarısız kontroller", "Failed controls")}</h2>
+        <CardHeading mark="hardening">{t("Başarısız kontroller", "Failed controls")}</CardHeading>
         {failed.map((item: any) => (
           <article key={item.id} className="cis-row">
             <div>
@@ -2609,7 +3053,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
         {!failed.length && <p>{t("Başarısız kontrol yok.", "No failed controls.")}</p>}
       </section>
       <section className="card">
-        <h2>{t("Tüm kontroller", "All controls")}</h2>
+        <CardHeading mark="hardening">{t("Tüm kontroller", "All controls")}</CardHeading>
         <SimpleTable
           headings={["ID", t("Alan", "Domain"), t("Kontrol", "Control"), t("Sonuç", "Result"), t("Önem", "Severity"), t("Ağırlık", "Weight"), t("Ayrıntı", "Detail")]}
           rows={controls.map((item: any) => [
@@ -2624,7 +3068,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
         />
       </section>
       <section className="card">
-        <h2>{t("Arayüz yönetim erişimi", "Interface management access")}</h2>
+        <CardHeading mark="network">{t("Arayüz yönetim erişimi", "Interface management access")}</CardHeading>
         <SimpleTable
           headings={[t("Arayüz", "Interface"), "IP", t("Rol", "Role"), "WAN", t("Erişim", "Allow access"), t("Yönetim", "Management")]}
           rows={interfaces.map((item: any) => [
@@ -2639,7 +3083,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Yöneticiler", "Administrators")}</h2>
+          <CardHeading mark="accounts">{t("Yöneticiler", "Administrators")}</CardHeading>
           <SimpleTable
             headings={[t("Ad", "Name"), "MFA", t("Profil", "Profile"), t("Güvenilir ana bilgisayarlar", "Trusted hosts"), "VDOM"]}
             rows={(inventory.admins || []).map((item: any) => [
@@ -2652,7 +3096,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>{t("Günlükleme", "Logging")}</h2>
+          <CardHeading mark="audit">{t("Günlükleme", "Logging")}</CardHeading>
           <SimpleTable
             headings={[t("Hedef", "Target"), t("Durum", "Status")]}
             rows={[
@@ -2668,7 +3112,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       <div className="inspect-grid">
         <section className="card">
-          <h2>SNMP</h2>
+          <CardHeading mark="secrets">SNMP</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -2680,7 +3124,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>SSL-VPN</h2>
+          <CardHeading mark="password">SSL-VPN</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -2696,7 +3140,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       <div className="inspect-grid">
         <section className="card">
-          <h2>HA</h2>
+          <CardHeading mark="devices">HA</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -2708,7 +3152,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>{t("Kenar ve VPN", "Edge and VPN")}</h2>
+          <CardHeading mark="password">{t("Kenar ve VPN", "Edge and VPN")}</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -2724,7 +3168,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Profiller", "Profiles")}</h2>
+          <CardHeading mark="coverage">{t("Profiller", "Profiles")}</CardHeading>
           <SimpleTable
             headings={[t("Profil", "Profile"), t("Tanımlı", "Defined"), t("Atanmış politika", "Assigned policies")]}
             rows={Object.keys({ ...definedProfiles, ...assignedProfiles }).map((key) => [
@@ -2742,7 +3186,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
           </p>
         </section>
         <section className="card">
-          <h2>{t("Sistem", "System")}</h2>
+          <CardHeading mark="branding">{t("Sistem", "System")}</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -2756,7 +3200,7 @@ export function HardeningBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("VIP yönetim portları", "VIP management ports")}</h2>
+        <CardHeading mark="nat">{t("VIP yönetim portları", "VIP management ports")}</CardHeading>
         <SimpleTable
           headings={[t("Ad", "Name"), t("Dış IP", "External IP"), t("Eşlenen IP", "Mapped IP"), t("Dış port", "External port"), t("Eşlenen port", "Mapped port"), t("Port yönlendirme", "Port forward")]}
           rows={(inventory.vips || []).map((item: any) => [
@@ -2863,7 +3307,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Kimlik ve platform kapsamı", "Identity and platform coverage")}</h2>
+          <CardHeading mark="coverage">{t("Kimlik ve platform kapsamı", "Identity and platform coverage")}</CardHeading>
           <Chart className="gauge" options={gauge} />
           <p>
             {t(
@@ -2893,11 +3337,11 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("Alan sonucu", "Area result")}</h2>
+        <CardHeading mark="coverage">{t("Alan sonucu", "Area result")}</CardHeading>
         <Chart className="coverage-areas" options={bars} />
       </section>
       <section className="card">
-        <h2>{t("Kimlik politikaları ve grupları", "Identity policies and groups")}</h2>
+        <CardHeading mark="accounts">{t("Kimlik politikaları ve grupları", "Identity policies and groups")}</CardHeading>
         <SimpleTable
           headings={[t("Politika", "Policy"), t("Kullanıcılar", "Users"), t("Gruplar", "Groups"), "FSSO", "ISDB"]}
           rows={(identity.policies || []).map((item: any) => [
@@ -2930,7 +3374,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       <div className="inspect-grid">
         <section className="card">
-          <h2>UTM</h2>
+          <CardHeading mark="coverage">UTM</CardHeading>
           <SimpleTable
             headings={[t("Bulgu", "Finding"), t("Politikalar", "Policies")]}
             rows={[
@@ -2940,7 +3384,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>{t("Profil içeriği", "Profile content")}</h2>
+          <CardHeading mark="coverage">{t("Profil içeriği", "Profile content")}</CardHeading>
           <SimpleTable
             headings={[t("Profil", "Profile"), t("Tanımlı", "Defined"), t("Zayıf", "Weak")]}
             rows={[
@@ -2956,7 +3400,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("Kimlik sunucuları ve API", "Authentication servers and API")}</h2>
+        <CardHeading mark="accounts">{t("Kimlik sunucuları ve API", "Authentication servers and API")}</CardHeading>
         <SimpleTable
           headings={[t("Tür", "Type"), t("Ad", "Name"), t("Sunucu", "Server"), t("Ayrıntı", "Detail")]}
           rows={[
@@ -2980,7 +3424,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       <div className="inspect-grid">
         <section className="card">
-          <h2>SSL-VPN</h2>
+          <CardHeading mark="password">SSL-VPN</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -3003,7 +3447,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>HA</h2>
+          <CardHeading mark="devices">HA</CardHeading>
           <SimpleTable
             headings={[t("Alan", "Field"), t("Değer", "Value")]}
             rows={[
@@ -3019,7 +3463,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Otomasyon", "Automation")}</h2>
+          <CardHeading mark="nextgen">{t("Otomasyon", "Automation")}</CardHeading>
           <SimpleTable
             headings={[t("Ad", "Name"), t("Tetikleyici", "Trigger"), t("Eylemler", "Actions"), t("Durum", "Status")]}
             rows={(automation.stitches || []).map((item: any) => [
@@ -3034,7 +3478,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
           </p>
         </section>
         <section className="card">
-          <h2>{t("Açık vekil", "Explicit proxy")}</h2>
+          <CardHeading mark="nextgen">{t("Açık vekil", "Explicit proxy")}</CardHeading>
           <SimpleTable
             headings={["ID", t("Karar", "Action"), t("Kaynak", "Source"), t("Hedef", "Destination"), t("Servis", "Service"), t("Profil", "Profile")]}
             rows={(proxy.policies || []).map((item: any) => [
@@ -3053,7 +3497,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Kablosuz", "Wireless")}</h2>
+          <CardHeading mark="network">{t("Kablosuz", "Wireless")}</CardHeading>
           <SimpleTable
             headings={["SSID", t("Ad", "Name"), t("Güvenlik", "Security"), t("Yerel köprü", "Local bridge")]}
             rows={(wireless.ssids || []).map((item: any) => [
@@ -3065,7 +3509,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>{t("Sertifikalar", "Certificates")}</h2>
+          <CardHeading mark="expiry">{t("Sertifikalar", "Certificates")}</CardHeading>
           <SimpleTable
             headings={[t("Ad", "Name"), t("Bitiş", "Expiry"), t("Gün", "Days"), t("Durum", "Status")]}
             rows={(certificates.certificates || []).map((item: any) => [
@@ -3081,11 +3525,13 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("Sistem", "System")}</h2>
+        <CardHeading mark="branding">{t("Sistem", "System")}</CardHeading>
         <SimpleTable
           headings={[t("Alan", "Field"), t("Değer", "Value")]}
           rows={[
             ["private-data-encryption", system.private_data_encryption ? t("Açık", "On") : t("Kapalı", "Off")],
+            [t("Parola politikası", "Password policy"), system.password_policy?.enabled ? t("Etkin", "Enabled") : t("Kapalı", "Disabled")],
+            [t("Asgari parola uzunluğu", "Minimum password length"), system.password_policy?.min_length ?? 0],
             [t("Parola karmaşıklığı", "Password complexity"), system.password_complexity ? t("Var", "Yes") : t("Yok", "No")],
             [t("Parola geçerlilik günü", "Password expiry days"), system.password_expire_days ?? 0],
             ["admin-ssh-v1", system.admin_ssh_v1 ? t("Açık", "On") : t("Kapalı", "Off")],
@@ -3095,7 +3541,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Statik rotalar", "Static routes")}</h2>
+          <CardHeading mark="network">{t("Statik rotalar", "Static routes")}</CardHeading>
           <SimpleTable
             headings={["ID", t("Hedef", "Destination"), t("Ağ geçidi", "Gateway"), t("Arayüz", "Interface")]}
             rows={(routes.static || []).map((item: any) => [
@@ -3110,7 +3556,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
           </p>
         </section>
         <section className="card">
-          <h2>{t("Politika rotaları", "Policy routes")}</h2>
+          <CardHeading mark="network">{t("Politika rotaları", "Policy routes")}</CardHeading>
           <SimpleTable
             headings={["ID", t("Giriş", "Input"), t("Ağ geçidi", "Gateway"), t("Çıkış", "Output")]}
             rows={(routes.policy || []).map((item: any) => [
@@ -3123,7 +3569,7 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("Profil, düzlem ve hizmet ayrıntıları", "Profile, plane and service details")}</h2>
+        <CardHeading mark="coverage">{t("Profil, düzlem ve hizmet ayrıntıları", "Profile, plane and service details")}</CardHeading>
         <SimpleTable
           headings={[t("Alan", "Field"), t("Değer", "Value")]}
           rows={[
@@ -3170,6 +3616,8 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
   const [query, setQuery] = useState("");
   const [severity, setSeverity] = useState("");
   const [kevOnly, setKevOnly] = useState(false);
+  const [selected, setSelected] = useState<any | null>(null);
+  const allFindings = findingsOf(payload);
   const visible = useMemo(
     () =>
       rows.filter((item: any) => {
@@ -3184,6 +3632,12 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
       }),
     [rows, query, severity, kevOnly],
   );
+  const selectedFinding = selected
+    ? allFindings.find(
+        (finding) =>
+          finding.id === selected.cve && finding.category === "firmware_vulnerability",
+      ) || allFindings.find((finding) => finding.id === selected.cve)
+    : null;
   const feed = audit.feed || {};
   return (
     <>
@@ -3208,7 +3662,12 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
         </div>
       </div>
       <section className="card">
-        <h2>{t("Yazılım sürümü zafiyetleri", "Firmware version vulnerabilities")}</h2>
+        <h2>
+          <span className="heading-with-mark">
+            <Mark name="cve" size={24} />
+            {t("Yazılım sürümü zafiyetleri", "Firmware version vulnerabilities")}
+          </span>
+        </h2>
         <p>
           {audit.status === "unknown_version"
             ? t(
@@ -3221,8 +3680,8 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
                   "No known CVE in the current feed matches this FortiOS version.",
                 )
               : t(
-                  "FortiOS sürümüne etki eden CVE kayıtları NVD ve CISA KEV beslemesine göre listelenir. Canlı cihazda doğrulama ve Fortinet danışmanlığı kontrolü gerekir.",
-                  "CVEs affecting the FortiOS version are listed from the NVD and CISA KEV feed. Verify against the live device and the Fortinet advisory.",
+                  "FortiOS sürümüne etki eden CVE kayıtları NVD ve CISA KEV beslemesine göre listelenir. Ayrıntılar için bir CVE'ye tıklayın. Canlı cihazda doğrulama ve Fortinet danışmanlığı kontrolü gerekir.",
+                  "CVEs affecting the FortiOS version are listed from the NVD and CISA KEV feed. Click a CVE for details. Verify against the live device and the Fortinet advisory.",
                 )}
         </p>
         <p className="muted">
@@ -3281,9 +3740,18 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
                   </tr>
                 )}
                 {visible.map((item: any) => (
-                  <tr key={item.cve}>
+                  <tr key={item.cve} className="clickable-row" onClick={() => setSelected(item)}>
                     <td>
-                      <strong>{item.cve}</strong>
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelected(item);
+                        }}
+                      >
+                        <strong>{item.cve}</strong>
+                      </button>
                     </td>
                     <td>
                       <span className={"sev-badge " + item.severity}>{item.severity}</span>
@@ -3304,6 +3772,7 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
                           href={`https://nvd.nist.gov/vuln/detail/${item.cve}`}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(event) => event.stopPropagation()}
                         >
                           NVD
                         </a>
@@ -3313,6 +3782,7 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
                             href={item.vendor_advisory}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={(event) => event.stopPropagation()}
                           >
                             {t("Danışmanlık", "Advisory")}
                           </a>
@@ -3326,6 +3796,109 @@ export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any 
           </div>
         )}
       </section>
+      <DetailDialog
+        open={selected !== null}
+        title={selected ? `${selected.cve} · ${selected.title.replace(/^CVE-\d+-\d+\s*-\s*/, "")}` : ""}
+        wide
+        onClose={() => setSelected(null)}
+      >
+        {selected && (
+          <>
+            <div className="detail-grid compact">
+              <div>
+                <small>{t("Önem", "Severity")}</small>
+                <strong>
+                  <span className={"sev-badge " + selected.severity}>{selected.severity}</span>
+                </strong>
+              </div>
+              <div>
+                <small>CVSS</small>
+                <strong>{selected.cvss ?? "—"}</strong>
+              </div>
+              <div>
+                <small>CISA KEV</small>
+                <strong>{selected.kev ? t("Evet", "Yes") : t("Hayır", "No")}</strong>
+              </div>
+              <div>
+                <small>{t("Yayın", "Published")}</small>
+                <strong>{selected.published || "—"}</strong>
+              </div>
+              <div>
+                <small>{t("Son güncelleme", "Last modified")}</small>
+                <strong>{selected.last_modified || "—"}</strong>
+              </div>
+              <div>
+                <small>CWE</small>
+                <strong>{text(selected.cwe)}</strong>
+              </div>
+              <div>
+                <small>{t("Eşleşen sürüm", "Matched version")}</small>
+                <strong>FortiOS {audit.version || "—"}</strong>
+              </div>
+              <div>
+                <small>{t("Model / Build", "Model / Build")}</small>
+                <strong>{audit.model || "—"} / {audit.build || "—"}</strong>
+              </div>
+            </div>
+            <p>{selected.description}</p>
+            {selected.cvss_vector && (
+              <p className="muted">
+                CVSS {t("vektörü", "vector")}: <code>{selected.cvss_vector}</code>
+              </p>
+            )}
+            {selected.kev && (
+              <p className="notice">
+                <b>CISA KEV:</b> {t("Bilinen olarak sömürülen zafiyet", "Known exploited vulnerability")}
+                {selected.kev_added ? ` · ${t("eklenme", "added")} ${selected.kev_added}` : ""}
+                {selected.kev_due ? ` · ${t("son tarih", "due")} ${selected.kev_due}` : ""}
+                {selected.ransomware ? ` · ${t("fidye yazılımı", "ransomware")} ${selected.ransomware}` : ""}
+              </p>
+            )}
+            <section>
+              <h3>{t("Etkilenen FortiOS sürümleri", "Affected FortiOS versions")}</h3>
+              <div className="chip-row">
+                {(selected.affected_ranges || []).map((range: string) => (
+                  <span key={range} className="chip">{range}</span>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h3>{t("Önerilen işlem", "Recommended action")}</h3>
+              <p>
+                {selectedFinding?.remediation ||
+                  t(
+                    `FortiOS ${audit.version || ""} sürümünü etkilenen aralıkların dışındaki bir sürüme yükseltin ve Fortinet danışmanlığındaki düzeltilmiş sürümleri kontrol edin.`,
+                    `Upgrade FortiOS ${audit.version || ""} to a release outside the affected ranges and check fixed releases in the Fortinet advisory.`,
+                  )}
+              </p>
+            </section>
+            <section>
+              <h3>{t("Başvurular", "References")}</h3>
+              <ul className="ref-list">
+                <li>
+                  <a href={`https://nvd.nist.gov/vuln/detail/${selected.cve}`} target="_blank" rel="noopener noreferrer">
+                    NVD · {selected.cve}
+                  </a>
+                </li>
+                {selected.vendor_advisory && (
+                  <li>
+                    <a href={selected.vendor_advisory} target="_blank" rel="noopener noreferrer">
+                      {t("Fortinet danışmanlığı", "Fortinet advisory")}
+                    </a>
+                  </li>
+                )}
+                {(selected.references || [])
+                  .filter((url: string) => url && url !== selected.vendor_advisory && !url.includes("nvd.nist.gov/vuln/detail/" + selected.cve))
+                  .map((url: string) => (
+                    <li key={url}>
+                      <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          </>
+        )}
+      </DetailDialog>
     </>
   );
 }
@@ -3338,7 +3911,7 @@ export function ScopeBoard({ t, payload }: { t: Translate; payload: any }) {
   return (
     <>
       <section className="card">
-        <h2>{t("Cihaz ve değerlendirme kapsamı", "Device and assessment scope")}</h2>
+        <CardHeading mark="analyses">{t("Cihaz ve değerlendirme kapsamı", "Device and assessment scope")}</CardHeading>
         <div className="detail-grid">
           {[
             [t("Ana makine", "Hostname"), payload?.device_hostname],
@@ -3376,7 +3949,7 @@ export function ScopeBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Aktif ve kullanılmayan bölgeler", "Active and unused zones")}</h2>
+          <CardHeading mark="coverage">{t("Aktif ve kullanılmayan bölgeler", "Active and unused zones")}</CardHeading>
           <SimpleTable
             headings={[t("Durum", "Status"), t("Bölgeler", "Zones")]}
             rows={[
@@ -3386,7 +3959,7 @@ export function ScopeBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
         <section className="card">
-          <h2>{t("Topoloji", "Topology")}</h2>
+          <CardHeading mark="network">{t("Topoloji", "Topology")}</CardHeading>
           <SimpleTable
             headings={[t("Bölge", "Zone"), t("Güven", "Trust"), t("Aktif", "Active")]}
             rows={(topology.nodes || []).map((item: any) => [
@@ -3407,7 +3980,7 @@ export function ScopeBoard({ t, payload }: { t: Translate; payload: any }) {
       </div>
       {(inputs.rules || inputs.exceptions) && (
         <section className="card">
-          <h2>{t("Kapsam dosyaları", "Scope files")}</h2>
+          <CardHeading mark="reports">{t("Kapsam dosyaları", "Scope files")}</CardHeading>
           {inputs.rules && (
             <details>
               <summary>{t("Özel kurallar", "Custom rules")}</summary>

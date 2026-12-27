@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Plus } from "lucide-react";
+import { CardHeading } from "./marks";
 import { ConfirmDialog, Dashboard, Translate, api, downloadUrl, stamp } from "./shared";
 
 export function SchedulesPage({
@@ -87,7 +88,7 @@ export function SchedulesPage({
   return (
     <>
       <section className="card">
-        <h2>{t("Yeni zamanlama", "New schedule")}</h2>
+        <CardHeading mark="schedules">{t("Yeni zamanlama", "New schedule")}</CardHeading>
         <p>
           {t(
             "Zamanlanmış raporlar maskelenmiş cihaz verisinden üretilir ve en son 12 dosyayı yerel olarak saklar.",
@@ -162,9 +163,9 @@ export function SchedulesPage({
       </section>
       <section className="card">
         <div className="row">
-          <h2>
+          <CardHeading mark="schedules">
             {t("Zamanlamalar", "Schedules")} · {(data.schedules || []).length}
-          </h2>
+          </CardHeading>
           <button type="button" className="plain" disabled={busy} onClick={runDue}>
             {t("Vadesi gelenleri çalıştır", "Run due now")}
           </button>
@@ -225,7 +226,7 @@ export function SchedulesPage({
         </div>
       </section>
       <section className="card">
-        <h2>{t("Üretilen raporlar", "Generated reports")}</h2>
+        <CardHeading mark="reports">{t("Üretilen raporlar", "Generated reports")}</CardHeading>
         <div className="scroll">
           <table>
             <thead>

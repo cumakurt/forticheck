@@ -351,6 +351,9 @@ class CanonicalModelBuilder:
                 two_factor=two_factor,
                 two_factor_method=str(admin.get("two-factor", "")) if two_factor else "",
                 email=str(admin.get("email-to", "")),
+                password_policy=str(
+                    admin.get("passwd-policy") or admin.get("password-policy") or ""
+                ),
             ))
 
         # 2. Local Users
@@ -369,7 +372,9 @@ class CanonicalModelBuilder:
                 two_factor=two_factor,
                 two_factor_method=str(factor) if two_factor else "",
                 email=str(local.get("email-to", "")),
-                password_policy=str(local.get("passwd-policy", "")),
+                password_policy=str(
+                    local.get("passwd-policy") or local.get("password-policy") or ""
+                ),
             ))
 
         return users

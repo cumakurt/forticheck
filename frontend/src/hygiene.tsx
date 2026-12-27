@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { Chart, Translate, text } from "./shared";
+import { CardHeading } from "./marks";
 import { Meter } from "./inspect";
 
 function MiniTable({ headings, rows }: { headings: string[]; rows: React.ReactNode[][] }) {
@@ -72,7 +73,7 @@ export function NetworkBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Ağ bütünlüğü puanı", "Network integrity score")}</h2>
+          <CardHeading mark="network">{t("Ağ bütünlüğü puanı", "Network integrity score")}</CardHeading>
           <Meter label={t("Ağ bütünlüğü", "Network integrity")} value={score} tone={score != null && score < 50 ? "red" : "mint"} />
           <p>
             {t(
@@ -129,7 +130,7 @@ export function NetworkBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("Arayüz envanteri", "Interface inventory")}</h2>
+        <CardHeading mark="network">{t("Arayüz envanteri", "Interface inventory")}</CardHeading>
         <MiniTable
           headings={[
             t("Ad", "Name"),
@@ -154,7 +155,7 @@ export function NetworkBoard({ t, payload }: { t: Translate; payload: any }) {
         />
       </section>
       <section className="card">
-        <h2>{t("Bölge üyeliği", "Zone membership")}</h2>
+        <CardHeading mark="coverage">{t("Bölge üyeliği", "Zone membership")}</CardHeading>
         <MiniTable
           headings={[t("Bölge", "Zone"), t("Arayüzler", "Interfaces"), "Intrazone"]}
           rows={zones.map((item: any) => [item.name, text(item.interfaces), item.intrazone || "—"])}
@@ -174,11 +175,11 @@ export function NetworkBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Eksik referans dağılımı", "Missing reference breakdown")}</h2>
+        <CardHeading mark="findings">{t("Eksik referans dağılımı", "Missing reference breakdown")}</CardHeading>
         {missingRows.length ? <Chart options={chart} /> : <p>{t("Eksik referans yok.", "No missing references.")}</p>}
       </section>
       <section className="card">
-        <h2>{t("Arayüz alt ağ çakışmaları", "Interface subnet overlaps")}</h2>
+        <CardHeading mark="findings">{t("Arayüz alt ağ çakışmaları", "Interface subnet overlaps")}</CardHeading>
         <MiniTable
           headings={[t("Arayüz A", "Interface A"), t("Arayüz B", "Interface B"), t("Ağ", "Network"), t("Tür", "Kind")]}
           rows={overlaps.map((item: any) => [item.a, item.b, item.network, item.kind])}
@@ -195,7 +196,7 @@ export function NetworkBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Statik rotalar", "Static routes")}</h2>
+        <CardHeading mark="network">{t("Statik rotalar", "Static routes")}</CardHeading>
         <MiniTable
           headings={[
             t("ID", "ID"),
@@ -231,7 +232,7 @@ export function NetworkBoard({ t, payload }: { t: Translate; payload: any }) {
         )}
       </section>
       <section className="card">
-        <h2>{t("Eksik referanslar", "Missing references")}</h2>
+        <CardHeading mark="findings">{t("Eksik referanslar", "Missing references")}</CardHeading>
         <MiniTable
           headings={[t("Tür", "Kind"), t("Kayıt", "Entry")]}
           rows={missingRows.slice(0, 100)}
@@ -273,11 +274,11 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("NAT ve VIP dağılımı", "NAT and VIP mix")}</h2>
+          <CardHeading mark="nat">{t("NAT ve VIP dağılımı", "NAT and VIP mix")}</CardHeading>
           {vips.length ? <Chart className="donut" options={chart} /> : <p>{t("VIP yok.", "No VIPs.")}</p>}
         </section>
         <section className="card">
-          <h2>{t("NAT denetim puanı", "NAT audit score")}</h2>
+          <CardHeading mark="nat">{t("NAT denetim puanı", "NAT audit score")}</CardHeading>
           <Meter label={t("NAT denetimi", "NAT audit")} value={score} tone={score != null && score < 50 ? "red" : "mint"} />
           <div className="inspect-stats compact">
             <div className="inspect-stat">
@@ -307,7 +308,7 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
         </section>
       </div>
       <section className="card">
-        <h2>{t("VIP ve DNAT eşlemeleri", "VIP and DNAT mappings")}</h2>
+        <CardHeading mark="nat">{t("VIP ve DNAT eşlemeleri", "VIP and DNAT mappings")}</CardHeading>
         <MiniTable
           headings={[
             t("Ad", "Name"),
@@ -330,7 +331,7 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
         />
       </section>
       <section className="card">
-        <h2>{t("Politika NAT ve IP havuzları", "Policy NAT and IP pools")}</h2>
+        <CardHeading mark="nat">{t("Politika NAT ve IP havuzları", "Policy NAT and IP pools")}</CardHeading>
         <MiniTable
           headings={[
             "ID",
@@ -356,7 +357,7 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
       </section>
       {conflicts.length > 0 && (
         <section className="card">
-          <h2>{t("VIP çakışmaları", "VIP conflicts")}</h2>
+          <CardHeading mark="findings">{t("VIP çakışmaları", "VIP conflicts")}</CardHeading>
           <MiniTable
             headings={[t("Arayüz", "Interface"), t("Dış IP", "External IP"), t("Protokol", "Protocol"), t("Port", "Port"), "VIP"]}
             rows={conflicts.map((item: any) => [
@@ -371,7 +372,7 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
       )}
       {widePorts.length > 0 && (
         <section className="card">
-          <h2>{t("Geniş port yönlendirmeleri", "Wide port forwards")}</h2>
+          <CardHeading mark="findings">{t("Geniş port yönlendirmeleri", "Wide port forwards")}</CardHeading>
           <MiniTable
             headings={["VIP", t("Durum", "Status")]}
             rows={widePorts.map((name: string) => [name, t("Tüm portlar açık", "All ports open")])}
@@ -380,7 +381,7 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
       )}
       {unreferenced.length > 0 && (
         <section className="card">
-          <h2>{t("Kullanılmayan VIP'ler", "Unreferenced VIPs")}</h2>
+          <CardHeading mark="findings">{t("Kullanılmayan VIP'ler", "Unreferenced VIPs")}</CardHeading>
           <MiniTable
             headings={["VIP", t("Durum", "Status")]}
             rows={unreferenced.map((name: string) => [name, t("Politikada kullanılmıyor", "Not used by a policy")])}
@@ -421,7 +422,7 @@ export function SecretsBoard({ t, payload }: { t: Translate; payload: any }) {
     <>
       <div className="inspect-grid">
         <section className="card">
-          <h2>{t("Gizli bilgi hijyeni", "Secret hygiene")}</h2>
+          <CardHeading mark="secrets">{t("Gizli bilgi hijyeni", "Secret hygiene")}</CardHeading>
           <Meter label={t("Gizli bilgi puanı", "Secret score")} value={score} tone={score != null && score < 50 ? "red" : "mint"} />
           <p>
             {t(
@@ -453,19 +454,19 @@ export function SecretsBoard({ t, payload }: { t: Translate; payload: any }) {
           </div>
         </section>
         <section className="card">
-          <h2>{t("Bölüme göre düz metin alanlar", "Plaintext fields by section")}</h2>
+          <CardHeading mark="secrets">{t("Bölüme göre düz metin alanlar", "Plaintext fields by section")}</CardHeading>
           {plaintext.length ? <Chart options={chart} /> : <p>{t("Düz metin alan yok.", "No plaintext fields.")}</p>}
         </section>
       </div>
       <section className="card">
-        <h2>{t("Düz metin kimlik bilgileri", "Plaintext credentials")}</h2>
+        <CardHeading mark="secrets">{t("Düz metin kimlik bilgileri", "Plaintext credentials")}</CardHeading>
         <MiniTable
           headings={[t("Bölüm", "Section"), t("Nesne", "Object"), t("Alan", "Field")]}
           rows={plaintext.map((item: any) => [item.section, item.object, item.field])}
         />
       </section>
       <section className="card">
-        <h2>{t("Sertifika özel anahtarları", "Certificate private keys")}</h2>
+        <CardHeading mark="secrets">{t("Sertifika özel anahtarları", "Certificate private keys")}</CardHeading>
         <MiniTable
           headings={[t("Bölüm", "Section"), t("Nesne", "Object"), "ENC", "PEM"]}
           rows={keys.map((item: any) => [
@@ -477,7 +478,7 @@ export function SecretsBoard({ t, payload }: { t: Translate; payload: any }) {
         />
       </section>
       <section className="card">
-        <h2>{t("Zayıf SNMP toplulukları", "Weak SNMP communities")}</h2>
+        <CardHeading mark="secrets">{t("Zayıf SNMP toplulukları", "Weak SNMP communities")}</CardHeading>
         {weakSnmp.length ? <p>{weakSnmp.join(", ")}</p> : <p>{t("Zayıf topluluk yok.", "No weak communities.")}</p>}
       </section>
     </>

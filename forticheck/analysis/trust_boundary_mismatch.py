@@ -62,6 +62,19 @@ class TrustBoundaryMismatchEngine:
                 dst_role = _zone_role(dst)
                 pair = (src_role, dst_role)
                 if pair in VIOLATIONS:
+                    direct = [
+                        edge
+                        for edge in graph.get_outgoing_policies(src)
+                        if edge.get("target") == dst
+                    ]
+                    path_policies = graph.get_path_policies(src, dst)
+                    policy_ids = list(
+                        dict.fromkeys(
+                            str(item.get("policy_id") or "")
+                            for item in [*direct, *path_policies]
+                            if item.get("policy_id")
+                        )
+                    )
                     findings.append(Finding(
                         id=f"TRUST-MISMATCH-{src}-{dst}",
                         category=FindingCategory.TRUST_BOUNDARY_MISMATCH,
@@ -72,9 +85,15 @@ class TrustBoundaryMismatchEngine:
                             f"{dst_role} zone '{dst}'. "
                             f"This violates expected boundaries."
                         ),
+                        affected_policies=policy_ids,
                         affected_zones=[src, dst],
                         remediation="Review if this access is required. Apply stricter segmentation.",
-                        details={"src_role": src_role, "dst_role": dst_role},
+                        details={
+                            "src_role": src_role,
+                            "dst_role": dst_role,
+                            "policies": policy_ids,
+                            "path_policies": path_policies,
+                        },
                     ))
 
         logger.info("Trust boundary mismatch: %d findings", len(findings))
