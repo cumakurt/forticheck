@@ -157,13 +157,14 @@ export function Chart({
 
 export async function api(path: string, method = "GET", body?: object) {
   const form = body instanceof FormData;
+  const hasBody = form || (!!body && method !== "DELETE" && method !== "GET" && method !== "HEAD");
   const res = await fetch("/api/" + path, {
     method,
     headers: {
       "X-FortiCheck": "1",
-      ...(!form && body ? { "Content-Type": "application/json" } : {}),
+      ...(hasBody && !form ? { "Content-Type": "application/json" } : {}),
     },
-    body: form ? body : body ? JSON.stringify(body) : method === "DELETE" ? "" : undefined,
+    body: form ? body : hasBody ? JSON.stringify(body) : undefined,
   });
   const value = await res.json();
   if (!res.ok) throw Error(value.detail);
@@ -192,4 +193,50 @@ export function text(value: unknown) {
   if (Array.isArray(value)) return value.join(", ") || "—";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && !ref.current?.open) ref.current?.showModal();
+    if (!open && ref.current?.open) ref.current?.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onCancel();
+      }}
+    >
+      <h2>{title}</h2>
+      <p>{message}</p>
+      <div className="downloads">
+        <button type="button" className="plain" disabled={busy} onClick={onCancel}>
+          {cancelLabel}
+        </button>
+        <button type="button" disabled={busy} onClick={onConfirm}>
+          {confirmLabel}
+        </button>
+      </div>
+    </dialog>
+  );
 }

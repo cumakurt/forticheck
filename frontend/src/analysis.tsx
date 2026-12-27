@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { NetworkBoard, NatBoard, SecretsBoard } from "./hygiene";
 import { Rules } from "./rules";
-import { Analysis, Archive, Translate, api, downloadAnalysis, go, pct, stamp, text } from "./shared";
+import { Analysis, Archive, ConfirmDialog, Translate, api, downloadAnalysis, go, pct, stamp, text } from "./shared";
 import {
   AnalyzeBoard,
   CisBoard,
@@ -58,6 +58,7 @@ export function AnalysesPage({
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const requestId = useRef(0);
 
   async function load(page = archive.page) {
@@ -107,6 +108,21 @@ export function AnalysesPage({
       onError(errors[(error as Error).message] || t("İşlem tamamlanamadı.", "The action failed."));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function removeReport() {
+    const target = pendingDelete;
+    if (target === null) return;
+    setPendingDelete(null);
+    try {
+      await api("analyses/" + target, "DELETE");
+      const targetPage = archive.rows.length === 1 && archive.page > 1 ? archive.page - 1 : archive.page;
+      await load(targetPage);
+      onSaved();
+      onError(t("Analiz silindi.", "Analysis deleted."));
+    } catch (error) {
+      onError(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
     }
   }
 
@@ -389,16 +405,7 @@ export function AnalysesPage({
                         <button
                           type="button"
                           className="plain"
-                          onClick={async () => {
-                            if (!confirm(t("Bu analiz silinsin mi?", "Delete this analysis?"))) return;
-                            try {
-                              await api("analyses/" + row.id, "DELETE");
-                              await load(archive.page);
-                              onSaved();
-                            } catch (error) {
-                              onError(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
-                            }
-                          }}
+                          onClick={() => setPendingDelete(row.id)}
                         >
                           {t("Sil", "Delete")}
                         </button>
@@ -427,6 +434,15 @@ export function AnalysesPage({
           </button>
         </div>
       </section>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={t("Analizi sil", "Delete analysis")}
+        message={t("Bu analiz silinsin mi?", "Delete this analysis?")}
+        confirmLabel={t("Sil", "Delete")}
+        cancelLabel={t("Vazgeç", "Cancel")}
+        onConfirm={removeReport}
+        onCancel={() => setPendingDelete(null)}
+      />
     </>
   );
 }
@@ -479,6 +495,8 @@ export function AnalysisDetail({
   const [severity, setSeverity] = useState("");
   const [category, setCategory] = useState("");
   const [openFinding, setOpenFinding] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     api("analyses/" + id)
@@ -570,6 +588,22 @@ export function AnalysisDetail({
   if ((payload?.vdom_summaries || management?.vdom_summaries || []).length)
     sections.push(["vdoms", "VDOM"]);
 
+  async function removeReport() {
+    if (!record) return;
+    setDeleting(true);
+    try {
+      await api("analyses/" + record.id, "DELETE");
+      setConfirmDelete(false);
+      onSaved();
+      go("analyses");
+    } catch (error) {
+      setConfirmDelete(false);
+      onError(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <>
       <section className="card">
@@ -658,16 +692,8 @@ export function AnalysisDetail({
               <button
                 type="button"
                 className="plain"
-                onClick={async () => {
-                  if (!confirm(t("Bu analiz silinsin mi?", "Delete this analysis?"))) return;
-                  try {
-                    await api("analyses/" + record.id, "DELETE");
-                    onSaved();
-                    go("analyses");
-                  } catch (error) {
-                    onError(errors[(error as Error).message] || t("Silinemedi", "Delete failed"));
-                  }
-                }}
+                disabled={deleting}
+                onClick={() => setConfirmDelete(true)}
               >
                 {t("Sil", "Delete")}
               </button>
@@ -959,6 +985,16 @@ export function AnalysisDetail({
           ))}
         </section>
       )}
+      <ConfirmDialog
+        open={confirmDelete}
+        title={t("Analizi sil", "Delete analysis")}
+        message={t("Bu analiz silinsin mi?", "Delete this analysis?")}
+        confirmLabel={t("Sil", "Delete")}
+        cancelLabel={t("Vazgeç", "Cancel")}
+        busy={deleting}
+        onConfirm={removeReport}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </>
   );
 }
