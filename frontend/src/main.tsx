@@ -1091,7 +1091,15 @@ function App() {
                 msg(t("Tüm veriler sıfırlandı.", "All data was reset."));
               } catch (error) {
                 setResetBusy(false);
-                msg(errors[(error as Error).message] || t("Sıfırlanamadı", "Reset failed"));
+                const detail = (error as Error).message;
+                msg(
+                  detail === "Not Found"
+                    ? t(
+                        "Sunucu eski sürümle çalışıyor. forticheck serve komutunu yeniden başlatın.",
+                        "The server is running an older version. Restart the forticheck serve command.",
+                      )
+                    : errors[detail] || t("Sıfırlanamadı", "Reset failed"),
+                );
               }
             }}
           >
