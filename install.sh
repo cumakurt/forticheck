@@ -225,7 +225,7 @@ if verbose == "yes":
     print("Doğrudan kullanım:\n ", quote(str(cli)), "--help")
     print("Web paneli için proje dizinine geçin:\n  cd", quote(root))
 PY
-printf 'Web paneli: forticheck   |   Yardım: forticheck --help\n'
+printf 'Web paneli: forticheck serve  |   Yardım: forticheck --help\n'
 if [ "$verbose" = yes ]; then
     cat <<'TEXT'
 İlk açılışta admin parolası terminalde bir kez gösterilir.
