@@ -55,11 +55,45 @@ Redirected output disables initial password generation. For unattended startup, 
 
 Turkish and English are available for the portal and its exports.
 
-![FortiCheck portal with synthetic devices and history](img/portal.png)
+![FortiCheck portal overview with a synthetic six-device fleet](img/portal.png)
+
+The screenshots in this section use synthetic device names, sample backups, and generated history. They do not show a production firewall.
 
 1. Upload a backup with a consistent device name. Optionally adapt the [example register](governance.example.yaml) and include it with the backup. Keep the same scope when comparing uploads. Import runs the same security analysis as `forticheck analyze`, records finding actions, and stores the report in **Analyses**. Optional zone-trust YAML, custom rules, baseline, HA peers, certificates, minimum severity and a trusted SHA-256 can be included.
 2. Enter asset, license and support dates under **Devices**. Compare the last two observations. The chart uses each reporting device’s last measurement per month for the last 12 observed months. Auditors and admins can delete a device and its analyses from **Devices**, or delete a single analysis from **Analyses**.
 3. Use **Analyses** to run `analyze`, `manage`, `diff` or a backup-only rule review with the same options as the CLI, including target IP lists, only-target filtering, accepted-risk YAML, every VDOM and optional encrypted backup retention. Import existing HTML/JSON reports, open a stored scan as a visual inspection view with topology, change, what-if, IPv6, VDOM, risk, severity, category, CIS, **Vulnerabilities** (FortiOS version CVE matches with KEV flags and NVD/Fortinet links), path, exposure, target and rule-inventory charts, then download HTML, JSON, PDF, Excel or Word. CLI `analyze`, `manage` and `diff` also publish into this archive unless `--no-portal` is set. `forticheck analyze --all-vdoms` also scores every VDOM in a nested backup.
+
+**Portal screens**
+
+| Sign in | Devices |
+|---|---|
+| ![Portal sign-in](img/portal-login.png) | ![Synthetic device comparison](img/portal-devices.png) |
+
+| Governance trend | Analysis archive |
+|---|---|
+| ![Governance trend and evidence coverage](img/portal-trend.png) | ![Analysis archive with synthetic scans](img/portal-archive.png) |
+
+| New analysis | Inspection overview |
+|---|---|
+| ![Analyses run form](img/portal-analyses.png) | ![Analysis risk and severity charts](img/portal-analysis.png) |
+
+| Findings | Attack paths |
+|---|---|
+| ![Finding list with CVE details](img/portal-findings.png) | ![Attack-path topology](img/portal-paths.png) |
+
+| Exposure | Rule review |
+|---|---|
+| ![Zone exposure matrix](img/portal-exposure.png) | ![Rule review flags](img/portal-rules.png) |
+
+| Hardening | Vulnerabilities |
+|---|---|
+| ![Control-plane hardening](img/portal-hardening.png) | ![Firmware CVE matches](img/portal-vulnerabilities.png) |
+
+| Tasks | Reports |
+|---|---|
+| ![Finding tasks](img/portal-tasks.png) | ![Fleet report export](img/portal-reports.png) |
+
+![Scheduled reports](img/portal-schedules.png)
 
 **Device history and rule review**
 

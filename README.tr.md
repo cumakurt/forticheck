@@ -56,11 +56,45 @@ forticheck
 
 Türkçe ve İngilizce dil seçimi web paneli ve panelden oluşturulan raporlar için geçerlidir.
 
-![Temsili cihaz ve geçmiş verileriyle FortiCheck paneli](img/portal.png)
+![Sentetik altı cihazlık filoyla FortiCheck genel bakış](img/tr/portal.png)
+
+Bu bölümdeki ekran görüntüleri sentetik cihaz adları, örnek yedekler ve üretilmiş geçmiş kullanır. Üretim ortamındaki bir güvenlik duvarını göstermez.
 
 1. **Yedek yükle** ile bir cihaz adı ve yapılandırma yedeği seçin. İsterseniz [örnek kayıt dosyasını](governance.example.yaml) kendi değerlerinizle düzenleyip ekleyin. Karşılaştırmalar için her yüklemede aynı cihaz adını ve aynı kapsamı kullanın. Yükleme, `forticheck analyze` ile aynı güvenlik analizini çalıştırır, bulgu aksiyonlarını kaydeder ve raporu **Analizler** arşivine yazar. İsteğe bağlı bölge güven YAML’ı, özel kural dosyası, taban yedek, HA eşleri, sertifikalar, en düşük önem ve güvenilir SHA-256 eklenebilir.
 2. **Cihazlar** ekranına envanter numarası, lisans ve destek bitiş tarihlerini girin. Panel son iki kaydı karşılaştırır. Aylık grafik, veri bulunan son 12 ayda her cihazın o aydaki son ölçümünü kullanır. Denetçi ve yöneticiler **Cihazlar** ekranından cihazı ve analizlerini, **Analizler** ekranından tek bir analizi silebilir.
 3. **Analizler** ekranından CLI ile aynı seçeneklerle `analyze`, `manage`, `diff` veya yalnızca kural incelemesi çalıştırın; hedef IP listesi, yalnızca hedef kurallar, kabul edilen risk YAML’ı, tüm VDOM’lar ve isteğe bağlı şifreli yedek saklama da kullanılabilir. Mevcut HTML/JSON raporlarını içe aktarın, kayıtlı bir taramayı topoloji, değişim, senaryo, IPv6, VDOM, risk, önem, kategori, CIS, **Zafiyetler** (FortiOS sürümü CVE eşleşmeleri, KEV işaretleri ve NVD/Fortinet bağlantıları), yol, maruziyet, hedef ve kural envanteri grafiklerinin bulunduğu görsel inceleme ekranında açın ve HTML, JSON, PDF, Excel veya Word indirin. CLI `analyze`, `manage` ve `diff` `--no-portal` verilmedikçe bu arşive de yazar. `forticheck analyze --all-vdoms` iç içe yedekteki her VDOM’u ayrıca puanlar.
+
+**Panel ekranları**
+
+| Oturum açma | Cihazlar |
+|---|---|
+| ![Panel oturum açma](img/tr/portal-login.png) | ![Sentetik cihaz karşılaştırması](img/tr/portal-devices.png) |
+
+| Yönetişim eğilimi | Analiz arşivi |
+|---|---|
+| ![Yönetişim eğilimi ve kanıt kapsamı](img/tr/portal-trend.png) | ![Sentetik taramalarla analiz arşivi](img/tr/portal-archive.png) |
+
+| Yeni analiz | İnceleme özeti |
+|---|---|
+| ![Analiz çalıştırma formu](img/tr/portal-analyses.png) | ![Analiz risk ve önem grafikleri](img/tr/portal-analysis.png) |
+
+| Bulgular | Saldırı yolları |
+|---|---|
+| ![CVE ayrıntılı bulgu listesi](img/tr/portal-findings.png) | ![Saldırı yolu topolojisi](img/tr/portal-paths.png) |
+
+| Maruziyet | Kural denetimi |
+|---|---|
+| ![Bölge maruziyet matrisi](img/tr/portal-exposure.png) | ![Kural denetimi işaretleri](img/tr/portal-rules.png) |
+
+| Sıkılaştırma | Zafiyetler |
+|---|---|
+| ![Kontrol düzlemi sıkılaştırması](img/tr/portal-hardening.png) | ![Yazılım sürümü CVE eşleşmeleri](img/tr/portal-vulnerabilities.png) |
+
+| Görevler | Raporlar |
+|---|---|
+| ![Bulgu görevleri](img/tr/portal-tasks.png) | ![Filo rapor dışa aktarma](img/tr/portal-reports.png) |
+
+![Zamanlanmış raporlar](img/tr/portal-schedules.png)
 
 **Cihaz geçmişi ve kural denetimi**
 
