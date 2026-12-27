@@ -369,6 +369,24 @@ export function NatBoard({ t, payload }: { t: Translate; payload: any }) {
           />
         </section>
       )}
+      {widePorts.length > 0 && (
+        <section className="card">
+          <h2>{t("Geniş port yönlendirmeleri", "Wide port forwards")}</h2>
+          <MiniTable
+            headings={["VIP", t("Durum", "Status")]}
+            rows={widePorts.map((name: string) => [name, t("Tüm portlar açık", "All ports open")])}
+          />
+        </section>
+      )}
+      {unreferenced.length > 0 && (
+        <section className="card">
+          <h2>{t("Kullanılmayan VIP'ler", "Unreferenced VIPs")}</h2>
+          <MiniTable
+            headings={["VIP", t("Durum", "Status")]}
+            rows={unreferenced.map((name: string) => [name, t("Politikada kullanılmıyor", "Not used by a policy")])}
+          />
+        </section>
+      )}
     </>
   );
 }

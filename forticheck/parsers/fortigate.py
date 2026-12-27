@@ -35,6 +35,7 @@ class FortiGateParser:
         self.hostname: str = ""
         self.firmware_version: str = ""
         self.serial_number: str = ""
+        self.build_number: str = ""
         self.selected_vdom: str = "root"
 
     # ------------------------------------------------------------------
@@ -57,6 +58,7 @@ class FortiGateParser:
         self.hostname = ""
         self.firmware_version = ""
         self.serial_number = ""
+        self.build_number = ""
         self.selected_vdom = "root"
 
         self._extract_header(lines)
@@ -85,6 +87,7 @@ class FortiGateParser:
             if match:
                 self.serial_number = match.group(1)
                 self.firmware_version = match.group(2)
+                self.build_number = match.group(3)
                 continue
 
             # Alternative header format

@@ -11,6 +11,7 @@ from forticheck.analysis.behavior_chain import BehaviorChainEngine
 from forticheck.analysis.blast_radius import BlastRadiusEngine
 from forticheck.analysis.cis import CisAnalyzer
 from forticheck.analysis.complexity_scores import score_policies
+from forticheck.analysis.coverage import analyze_coverage
 from forticheck.analysis.custom_rules import CustomRulesEngine
 from forticheck.analysis.engines import (
     BasicPolicyAnalyzer,
@@ -19,25 +20,22 @@ from forticheck.analysis.engines import (
     TrustBoundaryAnalyzer,
 )
 from forticheck.analysis.exposure_inventory import build_exposure_inventory
-from forticheck.analysis.coverage import analyze_coverage
 from forticheck.analysis.hardening import analyze_hardening
-from forticheck.analysis.nat_audit import analyze_nat_audit
-from forticheck.analysis.network_audit import analyze_network_audit
 from forticheck.analysis.implicit_trust import ImplicitTrustEngine
 from forticheck.analysis.insecure_protocols import InsecureProtocolAnalyzer
 from forticheck.analysis.intent_analysis import IntentAnalysisEngine
 from forticheck.analysis.ipv6_inventory import build_ipv6_inventory
-from forticheck.analysis.object_overlap import analyze_object_overlap
-from forticheck.analysis.what_if import build_what_if
-from forticheck.analysis.zone_activity import classify_zones
 from forticheck.analysis.lateral_movement import LateralMovementEngine
 from forticheck.analysis.mergeable import MergeableRuleDetector
 from forticheck.analysis.mitre import annotate_findings
+from forticheck.analysis.nat_audit import analyze_nat_audit
+from forticheck.analysis.network_audit import analyze_network_audit
+from forticheck.analysis.object_overlap import analyze_object_overlap
 from forticheck.analysis.policy_complexity import PolicyComplexityEngine
 from forticheck.analysis.policy_ordering import PolicyOrderingAnalyzer
 from forticheck.analysis.remediation import generate_remediation_script
-from forticheck.analysis.segmentation_drift import SegmentationDriftEngine
 from forticheck.analysis.secrets_audit import analyze_secrets_audit
+from forticheck.analysis.segmentation_drift import SegmentationDriftEngine
 from forticheck.analysis.shadow import RedundancyDetector, ShadowDetector
 from forticheck.analysis.stale_objects import StaleObjectAnalyzer
 from forticheck.analysis.targets import analyze_targets
@@ -45,6 +43,9 @@ from forticheck.analysis.traffic_flow import analyze_traffic_flows
 from forticheck.analysis.transitive_access import TransitiveAccessEngine
 from forticheck.analysis.trust_boundary_mismatch import TrustBoundaryMismatchEngine
 from forticheck.analysis.user_vpn import UserVpnAnalyzer
+from forticheck.analysis.vulnerability import analyze_firmware
+from forticheck.analysis.what_if import build_what_if
+from forticheck.analysis.zone_activity import classify_zones
 from forticheck.analysis.zone_isolation import analyze_zone_isolation
 from forticheck.graph.builder import SecurityGraph
 from forticheck.models.canonical import Device
@@ -227,6 +228,12 @@ class Analyzer:
         self.findings.extend(nat_findings)
         secrets_findings, secrets_audit = analyze_secrets_audit(self.parser, self.device)
         self.findings.extend(secrets_findings)
+        vulnerability_findings, vulnerability_audit = analyze_firmware(
+            self.parser.firmware_version,
+            model=self.parser.serial_number,
+            build=self.parser.build_number,
+        )
+        self.findings.extend(vulnerability_findings)
 
         # Risk scoring
         logger.info("Scoring findings...")
@@ -364,6 +371,7 @@ class Analyzer:
             network_audit=network_audit,
             nat_audit=nat_audit,
             secrets_audit=secrets_audit,
+            vulnerability_audit=vulnerability_audit,
         )
         result.what_if = build_what_if(self.device, self.resolver, result)
 

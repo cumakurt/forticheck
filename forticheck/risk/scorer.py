@@ -130,6 +130,7 @@ class RiskScorer:
             FindingCategory.LATERAL_MOVEMENT: 80,
             FindingCategory.POLICY_COMPLEXITY: 25,
             FindingCategory.INTENT_BEHAVIOR_GAP: 70,
+            FindingCategory.FIRMWARE_VULNERABILITY: 95,
         }
         base = category_scores.get(finding.category, 30)
 

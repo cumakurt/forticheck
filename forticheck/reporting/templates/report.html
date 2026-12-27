@@ -384,6 +384,54 @@
       </div>
     </div>
 
+    {% if vulnerability_audit is defined and vulnerability_audit %}
+    <div class="section" id="vulnerabilities">
+      <div class="section-header" onclick="toggleSection(this)">
+        <h2>Firmware vulnerabilities</h2>
+        <span class="badge">{{ vulnerability_audit.total or 0 }} CVE</span>
+        <span class="toggle">Hide</span>
+      </div>
+      <div class="section-body">
+        <div class="section-content">
+          {% if vulnerability_audit.status == "unknown_version" %}
+          <p class="scope">Firmware version was not found in the backup header, so CVE matching could not run.</p>
+          {% else %}
+          <p>
+            FortiOS {{ vulnerability_audit.version }}{% if vulnerability_audit.model %} · {{ vulnerability_audit.model }}{% endif %}
+            {% if vulnerability_audit.build %} · build {{ vulnerability_audit.build }}{% endif %}
+            · {{ vulnerability_audit.total }} matching CVE(s)
+            · Critical {{ vulnerability_audit.critical }} · High {{ vulnerability_audit.high }} · Medium {{ vulnerability_audit.medium }} · Low {{ vulnerability_audit.low }}
+            {% if vulnerability_audit.kev %} · CISA KEV {{ vulnerability_audit.kev }}{% endif %}
+          </p>
+          <p class="scope">Feed: {{ vulnerability_audit.feed.source }} · generated {{ vulnerability_audit.feed.generated }} · {{ vulnerability_audit.feed.count }} entries. Matching uses the version ranges recorded by the feed; verify against the vendor advisory before changing production.</p>
+          {% if vulnerability_audit.matches %}
+          <div class="scroll">
+            <table class="data-table">
+              <thead><tr><th>CVE</th><th>Severity</th><th>CVSS</th><th>KEV</th><th>Affected ranges</th><th>Summary</th><th>Advisory</th></tr></thead>
+              <tbody>
+                {% for item in vulnerability_audit.matches %}
+                <tr>
+                  <td><strong>{{ item.cve }}</strong></td>
+                  <td><span class="sev-badge {{ item.severity }}">{{ item.severity }}</span></td>
+                  <td>{{ item.cvss if item.cvss is not none else "—" }}</td>
+                  <td>{% if item.kev %}Yes{% else %}—{% endif %}</td>
+                  <td>{{ item.affected_ranges | join("; ") }}</td>
+                  <td>{{ item.title.split(" - ", 1)[1] if " - " in item.title else item.description }}</td>
+                  <td>{% if item.vendor_advisory %}<a href="{{ item.vendor_advisory }}" target="_blank" rel="noopener noreferrer">Fortinet advisory</a>{% endif %}{% if item.vendor_advisory %} · {% endif %}<a href="https://nvd.nist.gov/vuln/detail/{{ item.cve }}" target="_blank" rel="noopener noreferrer">NVD</a></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p>No known CVE in the current feed matches FortiOS {{ vulnerability_audit.version }}.</p>
+          {% endif %}
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
     <div class="section" id="hardening">
       <div class="section-header" onclick="toggleSection(this)">
         <h2>Control plane hardening</h2>
@@ -744,6 +792,17 @@
             <h3>{{ finding.title }}</h3>
             <p class="finding-desc">{{ finding.description }}</p>
             {% if finding.category %}<span class="tag">{{ finding.category.value.replace('_', ' ') }}</span>{% endif %}
+            {% if finding.mitre or finding.mitre_tactics %}
+            <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <strong style="font-size:11px;color:var(--text-muted);">MITRE ATT&CK</strong>
+              {% for item in finding.mitre %}
+              <a class="tag" href="{{ item | technique_url }}" target="_blank" rel="noopener noreferrer" title="{{ item | technique_name }}">{{ item }} {{ item | technique_name }}</a>
+              {% endfor %}
+              {% for tactic in finding.mitre_tactics %}
+              <a class="tag" href="{{ tactic | tactic_url }}" target="_blank" rel="noopener noreferrer" title="{{ tactic | tactic_name }}">{{ tactic }} {{ tactic | tactic_name }}</a>
+              {% endfor %}
+            </div>
+            {% endif %}
             {% if finding.remediation %}
             <div class="remediation">
               <strong>Recommended Action:</strong> {{ finding.remediation }}

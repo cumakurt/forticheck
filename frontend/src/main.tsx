@@ -9,19 +9,27 @@ import {
   FileUp,
   Globe2,
   History,
+  KeyRound,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Menu,
   Pencil,
   Plus,
   Server,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
+  Timer,
   UsersRound,
   X,
 } from "lucide-react";
 import { AnalysisDetail, AnalysesPage } from "./analysis";
-import { Chart, Dashboard, Lang, User, api, go, pct, stamp } from "./shared";
+import { AuditPage } from "./audit";
+import { ReportsPage } from "./reports";
+import { SchedulesPage } from "./schedules";
+import { Chart, Dashboard, Lang, User, api, downloadUrl, go, pct, stamp } from "./shared";
+import { TasksPage } from "./tasks";
 import "./style.css";
 
 type Route = { page: string; id: string };
@@ -47,6 +55,7 @@ function App() {
     [resetOpen, setResetOpen] = useState(false),
     [resetText, setResetText] = useState(""),
     [resetBusy, setResetBusy] = useState(false);
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; uri: string } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const refreshId = useRef(0);
 
@@ -64,12 +73,24 @@ function App() {
         location.replace("#/overview");
         return;
       }
-      if (next.page === "reports") {
-        go("analyses");
+      const pages = [
+        "overview",
+        "devices",
+        "analyses",
+        "tasks",
+        "reports",
+        "accounts",
+        "audit",
+        "schedules",
+        "branding",
+        "data",
+      ];
+      if (!pages.includes(next.page)) {
+        go("overview");
         return;
       }
-      if (next.page === "schedules") {
-        go("overview");
+      if (next.page === "analyses" && next.id && !/^\d+$/.test(next.id)) {
+        go("analyses");
         return;
       }
       setRoute(next);
@@ -90,8 +111,13 @@ function App() {
       select(id);
     } catch (e) {
       if (request !== refreshId.current) return;
+      const message = (e as Error).message;
+      if (message === "missing_device" && id) {
+        await refresh("");
+        return;
+      }
       setData(null);
-      if ((e as Error).message !== "login") msg(t("Sunucuya ulaşılamadı", "Server unavailable"));
+      if (message !== "login") msg(t("Sunucuya ulaşılamadı", "Server unavailable"));
     } finally {
       load(false);
     }
@@ -102,6 +128,15 @@ function App() {
   useEffect(() => {
     if (route.page === "devices" && device) refresh("");
   }, [route.page]);
+  useEffect(() => {
+    if (!data) return;
+    if (
+      data.user.role !== "admin" &&
+      ["accounts", "audit", "schedules", "branding", "data"].includes(route.page)
+    ) {
+      go("overview");
+    }
+  }, [route, data?.user.role]);
 
   function navigate(page: string, id = "") {
     go(id ? page + "/" + id : page);
@@ -112,6 +147,7 @@ function App() {
   function modal(which: string, id = 0) {
     msg("");
     choose(id);
+    if (which === "totp") setTotpSetup(null);
     edit(which);
   }
 
@@ -142,6 +178,10 @@ function App() {
     any_any_any: t("Any-any-any", "Any-any-any"),
     security_profile_gap: t("Profil eksiği", "Security profile gap"),
     disabled_rule: t("Kapalı kural", "Disabled rule"),
+    segmentation_gap: t("Segmentasyon açığı", "Segmentation gap"),
+    wide_service: t("Geniş servis", "Wide service"),
+    stale_rule: t("Eski kural", "Stale rule"),
+    conflicting_rules: t("Çakışan kurallar", "Conflicting rules"),
     internet_exposure: t("İnternet açıklığı", "Internet exposure"),
     east_west_exposure: t("Doğu-batı açıklığı", "East-west exposure"),
     trust_violation: t("Güven ihlali", "Trust violation"),
@@ -205,7 +245,13 @@ function App() {
     disabled: t("Devre dışı", "Disabled"),
     missing: t("Veri eksik", "Missing"),
     unreadable: t("Okunamadı", "Unreadable"),
+    current: t("Geçerli", "Current"),
     "not yet valid": t("Henüz geçerli değil", "Not yet valid"),
+    "deadline-expired": t("Bitiş tarihi geçti", "Deadline expired"),
+    "deadline-expiring": t("Bitiş tarihi yaklaşıyor", "Deadline expiring"),
+    "deadline-invalid": t("Bitiş tarihi geçersiz", "Invalid deadline"),
+    "sdwan-unassigned": t("SD-WAN sağlık kontrolü atanmamış", "SD-WAN health check unassigned"),
+    firmware_vulnerability: t("Yazılım zafiyeti", "Firmware vulnerability"),
   };
   const errors: Record<string, string> = {
     login: t("Oturum açın. Kullanıcı adınızı ve parolanızı kontrol edin.", "Check your credentials and sign in."),
@@ -223,6 +269,8 @@ function App() {
     confirm: t("Onay metni eşleşmiyor.", "Confirmation text does not match."),
     role: t("Bu işlem için yetkiniz yok.", "You do not have permission for this action."),
     missing: t("Kayıt bulunamadı.", "The record was not found."),
+    missing_device: t("Cihaz bulunamadı.", "The device was not found."),
+    password_current: t("Mevcut parola doğru değil.", "The current password is incorrect."),
     pdf: t(
       "PDF için Chromium veya Google Chrome gerekli.",
       "PDF export needs Chromium or Google Chrome.",
@@ -282,6 +330,19 @@ function App() {
           password: v.password || null,
           enabled: !!v.enabled,
         });
+      if (action === "password")
+        await api("password", "POST", { current: v.current, new: v.next });
+      if (action === "totp") {
+        if (data?.user.totp) {
+          await api("account/totp/disable", "POST", {
+            password: v.password,
+            code: v.code || null,
+          });
+        } else {
+          if (!totpSetup) throw Error("invalid");
+          await api("account/totp", "PUT", { secret: totpSetup.secret, code: v.code });
+        }
+      }
       if (action === "theme") await api("theme", "POST", fd);
       edit("");
       await refresh(scope);
@@ -334,6 +395,10 @@ function App() {
               {password}
               <input required type="password" autoComplete="current-password" name="password" />
             </label>
+            <label>
+              {t("Doğrulama kodu (2FA)", "Verification code (2FA)")}
+              <input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={16} />
+            </label>
             {warning}
             <button disabled={busy}>
               {t("Oturum aç", "Sign in")}
@@ -348,8 +413,11 @@ function App() {
     ["overview", t("Genel bakış", "Overview"), LayoutDashboard],
     ["devices", t("Cihazlar", "Devices"), Server],
     ["analyses", t("Analizler", "Analyses"), FileSearch],
+    ["tasks", t("Görevler", "Tasks"), ListChecks],
+    ["reports", t("Raporlar", "Reports"), FileUp],
     ["accounts", t("Kullanıcılar", "Accounts"), UsersRound, true],
     ["audit", t("Denetim kaydı", "Audit log"), History, true],
+    ["schedules", t("Zamanlamalar", "Schedules"), Timer, true],
     ["branding", t("Görünüm", "Branding"), Settings2, true],
     ["data", t("Veri yönetimi", "Data management"), Database, true],
   ] as const;
@@ -493,6 +561,18 @@ function App() {
     [t("NAT & VIP", "NAT & VIP"), data.security?.nat],
     [t("Gizli bilgiler", "Secrets"), data.security?.secrets],
   ];
+  const expiryAlerts = devices.flatMap((item) =>
+    [
+      [t("Lisans", "License"), item.license_until],
+      [t("Destek", "Support"), item.support_until],
+    ]
+      .filter(([, value]) => !!value)
+      .map(([kind, value]) => {
+        const days = Math.round((Date.parse(String(value)) - Date.parse(data.date)) / 86400000);
+        return { device: item.name, kind, date: String(value), days };
+      })
+      .filter((row) => row.days <= 30),
+  );
 
   return (
     <div className="app" style={{ "--primary": data.theme.color } as React.CSSProperties}>
@@ -521,6 +601,7 @@ function App() {
           <div>
             {data.user.name}
             <small>{labels[data.user.role]}</small>
+            {data.version && <small>v{data.version}</small>}
           </div>
           <button
             className="plain"
@@ -545,6 +626,20 @@ function App() {
             <h1>{title}</h1>
           </div>
           <div className="left">
+            <button
+              className="plain"
+              title={t("Parolayı değiştir", "Change password")}
+              onClick={() => modal("password")}
+            >
+              <KeyRound />
+            </button>
+            <button
+              className="plain"
+              title={t("İki adımlı doğrulama", "Two-factor authentication")}
+              onClick={() => modal("totp")}
+            >
+              <ShieldCheck />
+            </button>
             {locale}
             <select
               aria-label={deviceLabel}
@@ -613,6 +708,16 @@ function App() {
                           [ShieldCheck, t("Risk puanı", "Risk score"), data.security.risk, "analyses"],
                           [Activity, "CIS", data.security.cis ?? "—", "analyses"],
                           [FileSearch, t("Bulgu", "Findings"), data.security.findings ?? "—", "analyses"],
+                          ...(data.security.vulnerabilities != null
+                            ? [
+                                [
+                                  ShieldAlert,
+                                  t("CVE", "CVEs"),
+                                  data.security.vulnerabilities,
+                                  "analyses",
+                                ],
+                              ]
+                            : []),
                         ]
                       : []),
                   ].map(([Icon, label, value, dest]: any, index) => {
@@ -644,6 +749,46 @@ function App() {
                     );
                   })}
                 </div>
+                {!!expiryAlerts.length && (
+                  <section className="card">
+                    <h2>{t("Yaklaşan bitişler", "Upcoming expirations")}</h2>
+                    <p>
+                      {t(
+                        "30 gün içinde dolacak veya süresi geçmiş lisans ve destek kayıtları.",
+                        "License and support records expiring within 30 days or already expired.",
+                      )}
+                    </p>
+                    <div className="scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            {[deviceLabel, t("Tür", "Kind"), t("Tarih", "Date"), t("Gün", "Days")].map(
+                              (heading) => (
+                                <th key={heading}>{heading}</th>
+                              ),
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {expiryAlerts.map((row) => (
+                            <tr key={row.device + row.kind}>
+                              <td>{row.device}</td>
+                              <td>{row.kind}</td>
+                              <td>{row.date}</td>
+                              <td>
+                                <span className={"tag " + (row.days < 0 ? "red" : "orange")}>
+                                  {row.days < 0
+                                    ? t(`${Math.abs(row.days)} gün geçti`, `${Math.abs(row.days)} days ago`)
+                                    : t(`${row.days} gün`, `${row.days} days`)}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
                 {auditScores.some(([, value]) => value != null) && (
                   <section className="card">
                     <h2>{t("Denetim skorları", "Audit scores")}</h2>
@@ -831,6 +976,36 @@ function App() {
                 onSaved={() => refresh()}
               />
             )}
+            {page === "tasks" && (
+              <TasksPage
+                tasks={data.tasks}
+                devices={data.picker}
+                t={t}
+                labels={labels}
+                errors={errors}
+                readonly={!!readonly}
+                onError={msg}
+                onSaved={() => refresh()}
+              />
+            )}
+            {page === "reports" && (
+              <ReportsPage
+                data={data}
+                t={t}
+                errors={errors}
+                onError={msg}
+                readonly={!!readonly}
+              />
+            )}
+            {page === "schedules" && admin && (
+              <SchedulesPage
+                data={data}
+                t={t}
+                errors={errors}
+                onError={msg}
+                onSaved={() => refresh("")}
+              />
+            )}
             {page === "accounts" && admin && (
               <section className="card">
                 <div className="row">
@@ -840,43 +1015,45 @@ function App() {
                     {t("Kullanıcı ekle", "Add account")}
                   </button>
                 </div>
-                {data.accounts.map((u: User, i) => (
-                  <div className="row line" key={u.name}>
-                    <b>{u.name}</b>
-                    {labels[u.role]}
-                    {u.enabled ? "" : t(" · Devre dışı", " · Disabled")}
-                    <button className="plain" onClick={() => modal("account", i)}>
-                      <Pencil />
-                    </button>
-                  </div>
-                ))}
+                {data.accounts.map((u: User, i) => {
+                  const sessions = (data.sessions || []).filter((item) => item.account === u.name);
+                  const otherSessions = sessions.filter((item) => !item.current).length;
+                  return (
+                    <div className="row line" key={u.name}>
+                      <b>{u.name}</b>
+                      {labels[u.role]}
+                      {u.enabled ? "" : t(" · Devre dışı", " · Disabled")}
+                      <small>
+                        {t("Aktif oturum:", "Active sessions:")} {sessions.length}
+                      </small>
+                      {!!otherSessions && (
+                        <button
+                          type="button"
+                          className="plain"
+                          onClick={async () => {
+                            try {
+                              const result = await api("accounts/" + encodeURIComponent(u.name) + "/sessions", "DELETE");
+                              await refresh();
+                              msg(
+                                t(`${result.revoked} oturum kapatıldı.`, `${result.revoked} session(s) revoked.`),
+                              );
+                            } catch (error) {
+                              msg(errors[(error as Error).message] || t("İşlem tamamlanamadı.", "The action failed."));
+                            }
+                          }}
+                        >
+                          {t("Oturumları kapat", "Revoke sessions")}
+                        </button>
+                      )}
+                      <button className="plain" onClick={() => modal("account", i)}>
+                        <Pencil />
+                      </button>
+                    </div>
+                  );
+                })}
               </section>
             )}
-            {page === "audit" && admin && (
-              <section className="card scroll">
-                <h2>{t("Son 250 işlem", "Latest 250 events")}</h2>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>UTC</th>
-                      <th>{username}</th>
-                      <th>{t("Olay", "Event")}</th>
-                      <th>{t("Hedef", "Target")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.audit.map((a, i) => (
-                      <tr key={i}>
-                        <td>{stamp(a.occurred)}</td>
-                        <td>{a.actor}</td>
-                        <td>{a.event}</td>
-                        <td>{a.target}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            )}
+            {page === "audit" && admin && <AuditPage t={t} errors={errors} onError={msg} />}
             {page === "branding" && admin && (
               <form className="card" onSubmit={(e) => submit(e, "theme")}>
                 <h2>{t("Kurumsal görünüm", "Organization branding")}</h2>
@@ -903,19 +1080,85 @@ function App() {
               </form>
             )}
             {page === "data" && admin && (
-              <section className="card">
-                <h2>{t("Tüm verileri sıfırla", "Reset all data")}</h2>
-                <p>
-                  {t(
-                    "Cihazlar, analizler, rapor dosyaları, görevler, geçmiş, zamanlamalar, şifreli yedekler ve diğer kullanıcılar silinir; görünüm varsayılana döner. Oturum açtığınız yönetici hesabı korunur. Bu işlem geri alınamaz.",
-                    "Devices, analyses, report files, tasks, history, schedules, encrypted backups and other accounts are removed; branding returns to defaults. Your signed-in administrator account is kept. This cannot be undone.",
-                  )}
-                </p>
-                <button className="plain" onClick={() => { setResetText(""); setResetOpen(true); }}>
-                  <Database />
-                  {t("Tüm verileri sıfırla", "Reset all data")}
-                </button>
-              </section>
+              <>
+                <section className="card">
+                  <h2>{t("Veritabanı yedeği", "Database backup")}</h2>
+                  <p>
+                    {t(
+                      "Tutarlı bir SQLite kopyası indirin veya daha önce aldığınız yedeği geri yükleyin. Geri yükleme mevcut cihaz, analiz, kullanıcı ve ayarların yerine geçer.",
+                      "Download a consistent SQLite copy or restore a previous snapshot. Restoring replaces current devices, analyses, accounts and settings.",
+                    )}
+                  </p>
+                  <div className="downloads">
+                    <button
+                      type="button"
+                      className="plain"
+                      onClick={() =>
+                        downloadUrl("backup", `FortiCheck-portal-${data.date}.sqlite`).catch((error) =>
+                          msg(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
+                        )
+                      }
+                    >
+                      {t("Yedeği indir", "Download backup")}
+                    </button>
+                  </div>
+                  <form
+                    className="toolbar"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const fd = new FormData(form);
+                      if (!(fd.get("file") as File)?.size) {
+                        msg(t("Dosya seçin.", "Choose a file."));
+                        return;
+                      }
+                      if (
+                        !confirm(
+                          t(
+                            "Mevcut portal verileri bu yedekle değiştirilsin mi?",
+                            "Replace current portal data with this backup?",
+                          ),
+                        )
+                      )
+                        return;
+                      setBusy(true);
+                      try {
+                        await api("restore", "POST", fd);
+                        form.reset();
+                        await refresh("");
+                        msg(
+                          t(
+                            "Yedek geri yüklendi. Oturumunuz kapandıysa yeniden giriş yapın.",
+                            "Backup restored. Sign in again if your session ended.",
+                          ),
+                        );
+                      } catch (error) {
+                        msg(errors[(error as Error).message] || t("Geri yüklenemedi", "Restore failed"));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <input type="file" name="file" accept=".sqlite,.db,application/octet-stream" />
+                    <button type="submit" disabled={busy}>
+                      {t("Yedeği geri yükle", "Restore backup")}
+                    </button>
+                  </form>
+                </section>
+                <section className="card">
+                  <h2>{t("Tüm verileri sıfırla", "Reset all data")}</h2>
+                  <p>
+                    {t(
+                      "Cihazlar, analizler, rapor dosyaları, görevler, geçmiş, zamanlamalar, şifreli yedekler ve diğer kullanıcılar silinir; görünüm varsayılana döner. Oturum açtığınız yönetici hesabı korunur. Bu işlem geri alınamaz.",
+                      "Devices, analyses, report files, tasks, history, schedules, encrypted backups and other accounts are removed; branding returns to defaults. Your signed-in administrator account is kept. This cannot be undone.",
+                    )}
+                  </p>
+                  <button className="plain" onClick={() => { setResetText(""); setResetOpen(true); }}>
+                    <Database />
+                    {t("Tüm verileri sıfırla", "Reset all data")}
+                  </button>
+                </section>
+              </>
             )}
           </>
         )}
@@ -924,7 +1167,17 @@ function App() {
         <dialog ref={dialogRef} className={dialog === "upload" ? "upload" : ""} onCancel={() => edit("")}>
           <form onSubmit={(e) => submit(e, dialog)}>
             <div className="row">
-              <h2>{{ upload, asset: item?.name, account: t("Kullanıcılar", "Accounts") }[dialog]}</h2>
+              <h2>
+                {
+                  {
+                    upload,
+                    asset: item?.name,
+                    account: t("Kullanıcılar", "Accounts"),
+                    password: t("Parolayı değiştir", "Change password"),
+                    totp: t("İki adımlı doğrulama", "Two-factor authentication"),
+                  }[dialog]
+                }
+              </h2>
               <button type="button" className="plain" onClick={() => edit("")}>
                 <X />
               </button>
@@ -1071,7 +1324,104 @@ function App() {
                 </label>
               </>
             )}
-            {errorsAndSave}
+            {dialog === "password" && (
+              <>
+                <label>
+                  {t("Mevcut parola", "Current password")}
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    name="current"
+                    maxLength={256}
+                  />
+                </label>
+                <label>
+                  {t("Yeni parola", "New password")} (12+)
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    name="next"
+                    minLength={12}
+                    maxLength={256}
+                  />
+                </label>
+              </>
+            )}
+            {dialog === "totp" &&
+              (data.user.totp ? (
+                <>
+                  <p>
+                    {t(
+                      "İki adımlı doğrulama açık. Kapatmak için parolanızı ve güncel doğrulama kodunu girin.",
+                      "Two-factor authentication is enabled. Enter your password and current code to disable it.",
+                    )}
+                  </p>
+                  <label>
+                    {password}
+                    <input type="password" autoComplete="current-password" required name="password" />
+                  </label>
+                  <label>
+                    {t("Doğrulama kodu", "Verification code")}
+                    <input required name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} />
+                  </label>
+                </>
+              ) : !totpSetup ? (
+                <>
+                  <p>
+                    {t(
+                      "Authenticator uygulamasıyla kurulum için yeni bir gizli anahtar üretin.",
+                      "Generate a new secret to enroll an authenticator application.",
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      msg("");
+                      try {
+                        setTotpSetup(await api("account/totp/setup", "POST", {}));
+                      } catch (error) {
+                        msg(errors[(error as Error).message] || t("Kurulum başlatılamadı", "Could not start setup"));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {t("Kurulumu başlat", "Start setup")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    {t(
+                      "Gizli anahtarı veya bağlantı adresini authenticator uygulamanıza ekleyin, sonra 6 haneli kodu girin.",
+                      "Add the secret or URI to your authenticator application, then enter the 6-digit code.",
+                    )}
+                  </p>
+                  <label>
+                    {t("Gizli anahtar", "Secret")}
+                    <input readOnly value={totpSetup.secret} />
+                  </label>
+                  <label>
+                    URI
+                    <input readOnly value={totpSetup.uri} />
+                  </label>
+                  <label>
+                    {t("Doğrulama kodu", "Verification code")}
+                    <input required name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} />
+                  </label>
+                  {warning}
+                  <button type="submit" disabled={busy}>
+                    {t("Etkinleştir", "Enable")}
+                    <ChevronRight />
+                  </button>
+                </>
+              ))}
+            {dialog !== "totp" && errorsAndSave}
+            {dialog === "totp" && data.user.totp && errorsAndSave}
           </form>
         </dialog>
       )}

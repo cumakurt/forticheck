@@ -446,8 +446,59 @@ def test_analyses_manage_diff_and_roles(portal):
     )
     assert client.delete(f"/api/analyses/{listed['id']}").is_success
     assert client.get(f"/api/analyses/{listed['id']}").status_code == 404
-    assert client.get("/api/dashboard").json()["devices"] == []
+    devices = client.get("/api/dashboard").json()["devices"]
+    assert [device["name"] for device in devices] == ["edge"]
     assert all(row["kind"] == "diff" for row in analyses(client).json()["rows"])
+    assert client.delete(f"/api/devices/{devices[0]['id']}").is_success
+    assert client.get("/api/dashboard").json()["devices"] == []
+
+
+def test_delete_analysis_keeps_device_and_other_reports(portal):
+    client, _ = portal
+    first = upload(client).json()
+    second = upload(client).json()
+    assert client.delete(f"/api/analyses/{second['id']}").is_success
+    data = client.get("/api/dashboard").json()
+    assert [device["id"] for device in data["devices"]] == [first["device"]]
+    remaining = client.get("/api/analyses").json()["rows"]
+    assert [row["id"] for row in remaining] == [first["id"]]
+
+
+def test_viewer_detail_redacts_scope_inputs_and_reference_names(portal):
+    client, _ = portal
+    register = b"""policies:
+- id: 12
+  owner: PrivateTeam
+  approved_by: PrivateApprover
+"""
+    exceptions = b"""accepted_risks:
+- category_pattern: disabled_rule
+  justification: PrivateReason
+  approved_by: PrivateApprover
+"""
+    imported = client.post(
+        "/api/import",
+        data={"name": NAME},
+        files={
+            "backup": ("fw.conf", CONFIG),
+            "metadata_file": ("gov.yml", register),
+            "exceptions": ("risks.yml", exceptions),
+            "baseline": ("Ankara-private-baseline.conf", CONFIG),
+        },
+    )
+    assert imported.is_success, imported.text
+    key = imported.json()["id"]
+    assert client.put(
+        "/api/accounts", json={"name": "viewer", "role": "viewer", "password": PASSWORD}
+    ).is_success
+    assert client.post("/api/logout", json={}).is_success
+    signin(client, "viewer")
+    detail = client.get(f"/api/analyses/{key}")
+    assert detail.is_success
+    assert "Private" not in detail.text and NAME not in detail.text
+    assert "Private" not in client.get("/api/analyses").text
+    listing = client.get("/api/analyses", params={"q": f"R-{key}"}).json()
+    assert [row["id"] for row in listing["rows"]] == [key]
 
 
 def test_analyze_options_nested_and_checksum(portal, tmp_path):

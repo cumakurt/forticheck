@@ -33,6 +33,7 @@ export type User = {
   name: string;
   role: "admin" | "auditor" | "viewer";
   enabled?: boolean;
+  totp?: boolean;
 };
 export type Stats = {
   policies: number;
@@ -84,6 +85,7 @@ export type Task = {
 };
 export type Dashboard = {
   user: User;
+  version?: string;
   picker: { id: number; name: string }[];
   theme: { title: string; color: string; logo: string };
   devices: Device[];
@@ -100,9 +102,11 @@ export type Dashboard = {
     network?: number | null;
     nat?: number | null;
     secrets?: number | null;
+    vulnerabilities?: number | null;
   };
   trend: { month: string; governance: number | null; pending: number }[];
   accounts: User[];
+  sessions?: { account: string; expires: number; current: boolean }[];
   audit: { actor: string; event: string; target: string; occurred: string }[];
   date: string;
   files: { id: number; schedule: number; created: string; format: string }[];
@@ -114,6 +118,7 @@ export type Dashboard = {
     lang?: string;
     audience?: string;
     device: number | null;
+    device_name?: string | null;
     enabled: boolean;
   }[];
 };
@@ -180,6 +185,30 @@ export async function downloadAnalysis(id: number, format: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = "FortiCheck-" + id + "." + format;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+export async function downloadBundle(id: number) {
+  const res = await fetch("/api/analyses/" + id + "/bundle", {
+    headers: { "X-FortiCheck": "1" },
+  });
+  if (!res.ok) throw Error((await res.json()).detail);
+  const blob = await res.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "FortiCheck-" + id + ".zip";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+export async function downloadUrl(path: string, filename: string) {
+  const res = await fetch("/api/" + path, { headers: { "X-FortiCheck": "1" } });
+  if (!res.ok) throw Error((await res.json()).detail);
+  const blob = await res.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
   link.click();
   URL.revokeObjectURL(link.href);
 }

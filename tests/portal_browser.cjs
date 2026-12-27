@@ -82,6 +82,15 @@ async function run() {
       .getByText(/Karar çakışması · #1/)
       .first()
       .waitFor();
+    await button("Bulgular").click();
+    const techniqueLink = page.locator("a.mitre-link").first();
+    await techniqueLink.waitFor();
+    assert.equal(await techniqueLink.getAttribute("target"), "_blank");
+    assert.ok((await techniqueLink.getAttribute("href")).startsWith("https://attack.mitre.org/techniques/"));
+    const tacticLink = page.locator("a.tactic-link").first();
+    await tacticLink.waitFor();
+    assert.equal(await tacticLink.getAttribute("target"), "_blank");
+    assert.ok((await tacticLink.getAttribute("href")).startsWith("https://attack.mitre.org/tactics/"));
     await button("Bitiş tarihleri").click();
     await page.getByText("2025-05-02 local").first().waitFor();
     await button("SD-WAN").click();
@@ -115,8 +124,26 @@ async function run() {
     await nav("Cihazlar");
     await page.getByRole("heading", { name: "Cihaz karşılaştırması" }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1360, height: 920 });
+    await page.locator("aside .profile button").click();
+    await page.fill('input[name="name"]', "tester");
+    await page.fill('input[name="password"]', "local browser fixture");
+    await button("Oturum aç").click();
+    await page.getByRole("button", { name: "Yedek yükle" }).click();
+    await page.fill('dialog [name="name"]', "FirmwareFW");
+    await page.locator('dialog [name="backup"]').setInputFiles("sample_fortigate_all_findings.conf");
+    await page.locator("dialog button[type=submit]").click();
+    await page.locator(".section-nav").waitFor();
+    await page.locator(".section-nav button", { hasText: /^Zafiyetler$/ }).click();
+    await page.getByText("CVE-2024-21762").first().waitFor();
+    const nvdLink = page.locator('a[href="https://nvd.nist.gov/vuln/detail/CVE-2024-21762"]').first();
+    await nvdLink.waitFor();
+    assert.equal(await nvdLink.getAttribute("target"), "_blank");
+    await page.locator(".section-nav button", { hasText: /^Bulgular$/ }).click();
+    await page.locator('a.mitre-link[target="_blank"]').first().waitFor();
+    await page.locator('a.tactic-link[target="_blank"]').first().waitFor();
     assert.deepEqual(errors, []);
-    console.log("Portal desktop and mobile checks passed");
+    console.log("Portal desktop, mobile, MITRE link and vulnerability checks passed");
   } catch (e) {
     if (page) console.error((await page.locator("body").innerText()).slice(0, 1300));
     throw e;

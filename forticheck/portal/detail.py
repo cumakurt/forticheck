@@ -18,9 +18,37 @@ def load_file(db, key: int, fmt: str) -> bytes | None:
     return None if row is None else zlib.decompress(row[0])
 
 
+SENSITIVE_KEYS = {"owner", "approved_by", "justification", "reason"}
+
+
 def mask_payload(payload: dict[str, Any], key: int) -> dict[str, Any]:
     label = f"R-{key}"
     data = json.loads(json.dumps(payload))
+    hostnames = {
+        str(data[field])
+        for field in ("device_hostname", "before_hostname", "after_hostname")
+        if isinstance(data.get(field), str) and data[field]
+    }
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            result = {}
+            for name, item in value.items():
+                if name in SENSITIVE_KEYS and isinstance(item, str):
+                    result[name] = ""
+                else:
+                    result[name] = scrub(item)
+            return result
+        if isinstance(value, list):
+            return [scrub(item) for item in value]
+        if isinstance(value, str):
+            for hostname in hostnames:
+                if hostname and hostname in value:
+                    value = value.replace(hostname, label)
+            return value
+        return value
+
+    data = scrub(data)
     if "device_hostname" in data:
         data["device_hostname"] = label
     if "before_hostname" in data:
@@ -30,17 +58,15 @@ def mask_payload(payload: dict[str, Any], key: int) -> dict[str, Any]:
     management = data.get("management")
     if isinstance(management, dict):
         management["device"] = label
-        for policy in management.get("policies") or []:
-            policy["owner"] = ""
-            policy["approved_by"] = ""
-        for action in management.get("actions") or []:
-            action["owner"] = ""
-        for exception in management.get("exceptions") or []:
-            exception["approved_by"] = ""
-            exception["reason"] = ""
-    for item in data.get("accepted_findings") or []:
-        item["approved_by"] = ""
-        item["justification"] = ""
+        if isinstance(management.get("baseline"), dict):
+            management["baseline"]["file"] = "baseline" if management["baseline"].get("file") else ""
+        for index, peer in enumerate(management.get("peers") or [], start=1):
+            if isinstance(peer, dict) and peer.get("file"):
+                peer["file"] = f"peer-{index}"
+    scope = data.get("analysis_scope")
+    inputs = scope.get("inputs") if isinstance(scope, dict) else None
+    if isinstance(inputs, dict) and inputs.get("exceptions"):
+        inputs["exceptions"] = "[redacted]"
     return data
 
 

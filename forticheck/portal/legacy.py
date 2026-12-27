@@ -40,6 +40,12 @@ def read_html(path):
             field('//*[@id="management"]//p[contains(text(),"declared policy records")]').split()[0]
         ),
     )
+    vulnerability = root.xpath('//*[@id="vulnerabilities"]//span[@class="badge"]')
+    if vulnerability:
+        try:
+            summary["vulnerabilities"] = int(vulnerability[0].text_content().split()[0])
+        except (ValueError, IndexError):
+            pass
     if title.startswith("FortiCheck · Management"):
         return title.split(" · ", 2)[-1], "manage", None, summary
     metadata = root.xpath('//div[@class="metadata"]/span')

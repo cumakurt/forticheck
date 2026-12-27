@@ -1,8 +1,10 @@
 """Report archive and offline management tools for the local portal."""
 
 import dataclasses
+import io
 import json
 import re
+import zipfile
 import zlib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +28,7 @@ from forticheck.portal.detail import analysis_detail
 from forticheck.portal.diff_export import write_html, write_pdf
 from forticheck.portal.legacy import import_files
 from forticheck.portal.reports import run_due
-from forticheck.portal.store import audit, connect, ingest, now, observation, remove_device
+from forticheck.portal.store import audit, connect, ingest, now, observation
 from forticheck.runner import (
     assess_backup,
     assessment_summary,
@@ -54,6 +56,7 @@ analyze_rules = File(None)
 analyze_targets = File(None)
 analyze_exceptions = File(None)
 import_reports_files = File()
+whatif_policy = Form(...)
 
 
 def read_upload(item, limit=8_000_000):
@@ -201,7 +204,12 @@ def archive_assessment(path, actor, assessment, name, origin="web", retain=False
         try:
             write_reports(assessment, files)
         except ValueError as exc:
-            raise HTTPException(422, "pdf") from exc
+            # HTML and JSON are generated before PDF; keep the analysis usable without Chromium.
+            if "PDF export" not in str(exc):
+                raise HTTPException(422, "incomplete") from exc
+            files.pop("pdf", None)
+            if not files or not all(item.is_file() for item in files.values()):
+                raise HTTPException(422, "pdf") from exc
         key = archive.save(
             path,
             actor,
@@ -333,20 +341,56 @@ def routes(app, path, signed_in, operator, administrator):
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
+    @app.get("/api/analyses/{key}/bundle")
+    def bundle(key: int, u=operator):
+        with connect(path) as db:
+            report = db.execute("SELECT device,kind FROM reports WHERE id=?", (key,)).fetchone()
+            rows = db.execute(
+                "SELECT format,content FROM report_files WHERE report=? ORDER BY format", (key,)
+            ).fetchall()
+        if report is None or not rows:
+            raise HTTPException(404, "missing")
+        stored = {row["format"]: zlib.decompress(row["content"]) for row in rows}
+        files: dict[str, bytes] = dict(stored)
+        if "json" in stored and report["kind"] == "analyze":
+            from forticheck.portal.analysis_export import analysis_docx, analysis_xlsx
+
+            payload = json.loads(stored["json"])
+            files["xlsx"] = analysis_xlsx(payload, report["device"])
+            files["docx"] = analysis_docx(payload, report["device"])
+        elif "json" in stored and report["kind"] == "manage":
+            payload = json.loads(stored["json"])
+            management = payload.get("management") or payload
+            if isinstance(management, dict) and management.get("standalone"):
+                from forticheck.portal.analysis_export import analysis_docx, analysis_xlsx
+
+                files["xlsx"] = analysis_xlsx(management, report["device"])
+                files["docx"] = analysis_docx(management, report["device"])
+        if "json" in stored:
+            payload = json.loads(stored["json"])
+            script = payload.get("remediation_script") if isinstance(payload, dict) else None
+            if not script and isinstance(payload, dict):
+                script = (payload.get("management") or {}).get("remediation_script")
+            if isinstance(script, str) and script.strip():
+                files["conf"] = script.encode("utf-8")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive_file:
+            for fmt, content in sorted(files.items()):
+                archive_file.writestr(f"FortiCheck-{key}.{fmt}", content)
+        with connect(path, write=True) as db:
+            audit(db, u["name"], "report.download", f"{key}/bundle")
+        return Response(
+            buffer.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="FortiCheck-{key}.zip"'},
+        )
+
     @app.delete("/api/analyses/{key}")
     def drop(key: int, u=operator):
         with connect(path, write=True) as db:
-            report = db.execute("SELECT device FROM reports WHERE id=?", (key,)).fetchone()
-            if report is None:
+            if not archive.remove(db, key):
                 raise HTTPException(404, "missing")
-            device = db.execute("SELECT id FROM devices WHERE name=?", (report["device"],)).fetchone()
-            if device is not None:
-                remove_device(db, device["id"])
-                audit(db, u["name"], "device.deleted", report["device"])
-                audit(db, u["name"], "report.deleted", key)
-            else:
-                archive.remove(db, key)
-                audit(db, u["name"], "report.deleted", key)
+            audit(db, u["name"], "report.deleted", key)
         return {"ok": True}
 
     @app.post("/api/analyses/{key}/archive")
@@ -384,10 +428,13 @@ def routes(app, path, signed_in, operator, administrator):
             html = Path(tmp) / "diff.html"
             pdf = Path(tmp) / "diff.pdf"
             write_html(result, html)
+            outputs = {"json": out, "html": html}
             try:
                 write_pdf(result, pdf)
+                outputs["pdf"] = pdf
             except ValueError as exc:
-                raise HTTPException(422, "pdf") from exc
+                if "PDF export" not in str(exc):
+                    raise HTTPException(422, "pdf") from exc
             key = archive.save(
                 path,
                 u["name"],
@@ -395,7 +442,7 @@ def routes(app, path, signed_in, operator, administrator):
                 origin="web",
                 device=result.after_hostname or "—",
                 summary=archive.diff_summary(result),
-                outputs={"json": out, "html": html, "pdf": pdf},
+                outputs=outputs,
             )
         return {"id": key}
 
@@ -565,11 +612,14 @@ def routes(app, path, signed_in, operator, administrator):
         return audit_rules(inventory.policies, inventory.rule_fields, inventory.objects)
 
     @app.post("/api/analyses/{key}/what-if")
-    def what_if(key: int, policy_id: str = Form(...), u=operator):
+    def what_if(key: int, policy_id: list[str] = whatif_policy, u=operator):
         from forticheck.analysis.what_if import simulate_disable
         from forticheck.portal.vault import load_backup
         from forticheck.runner import analyze_backup as run_analysis
 
+        selected = [item.strip() for item in policy_id if item.strip()]
+        if not selected or len(selected) > 50 or any(len(item) > 80 for item in selected):
+            raise HTTPException(422, "invalid")
         raw = load_backup(path, key)
         if raw is None:
             raise HTTPException(404, "missing")
@@ -583,7 +633,7 @@ def routes(app, path, signed_in, operator, administrator):
         parser.parse_string(raw.decode("utf-8-sig"))
         parser.apply_vdom(vdom)
         device, resolver = CanonicalModelBuilder().build(parser)
-        outcome = simulate_disable(device, resolver, [policy_id])
+        outcome = simulate_disable(device, resolver, list(dict.fromkeys(selected)))
         outcome["baseline_paths"] = len(parser_result.attack_paths)
         outcome["baseline_pairs"] = sum(
             1

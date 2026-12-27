@@ -131,6 +131,36 @@ def analysis_xlsx(payload: dict[str, Any], device: str) -> bytes:
     for item in (payload.get("secrets_audit") or {}).get("plaintext") or []:
         secrets.append([item.get("section"), item.get("object"), item.get("field")])
 
+    vulnerabilities = book.create_sheet("Vulnerabilities")
+    vulnerability_audit = payload.get("vulnerability_audit") or {}
+    vulnerabilities.append(
+        [
+            "CVE",
+            "Severity",
+            "CVSS",
+            "KEV",
+            "Published",
+            "Affected ranges",
+            "Title",
+            "Description",
+            "References",
+        ]
+    )
+    for item in vulnerability_audit.get("matches") or []:
+        vulnerabilities.append(
+            [
+                item.get("cve"),
+                item.get("severity"),
+                item.get("cvss"),
+                item.get("kev"),
+                item.get("published"),
+                ", ".join(item.get("affected_ranges") or []),
+                item.get("title"),
+                item.get("description"),
+                ", ".join(item.get("references") or []),
+            ]
+        )
+
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
@@ -149,6 +179,12 @@ def analysis_docx(payload: dict[str, Any], device: str) -> bytes:
     document.add_paragraph(f"NAT audit: {(payload.get('nat_audit') or {}).get('score')}")
     document.add_paragraph(f"Secret hygiene: {(payload.get('secrets_audit') or {}).get('score')}")
     document.add_paragraph(f"Findings: {len(payload.get('findings') or [])}")
+    vulnerability_audit = payload.get("vulnerability_audit") or {}
+    if vulnerability_audit:
+        document.add_paragraph(
+            f"FortiOS {vulnerability_audit.get('version') or 'unknown'}: "
+            f"{vulnerability_audit.get('total') or 0} known CVE(s)"
+        )
     table = document.add_table(rows=1, cols=4)
     headers = table.rows[0].cells
     headers[0].text = "ID"
@@ -161,6 +197,22 @@ def analysis_docx(payload: dict[str, Any], device: str) -> bytes:
         row[1].text = str(item.get("severity") or "")
         row[2].text = str(item.get("risk_score") or "")
         row[3].text = str(item.get("title") or "")
+    if vulnerability_audit.get("matches"):
+        document.add_heading("Firmware vulnerabilities", level=1)
+        cves = document.add_table(rows=1, cols=5)
+        for cell, value in zip(
+            cves.rows[0].cells,
+            ["CVE", "Severity", "CVSS", "KEV", "Title"],
+            strict=True,
+        ):
+            cell.text = value
+        for item in (vulnerability_audit.get("matches") or [])[:200]:
+            row = cves.add_row().cells
+            row[0].text = str(item.get("cve") or "")
+            row[1].text = str(item.get("severity") or "")
+            row[2].text = str(item.get("cvss") if item.get("cvss") is not None else "")
+            row[3].text = "Yes" if item.get("kev") else ""
+            row[4].text = str(item.get("title") or "")
     out = io.BytesIO()
     document.save(out)
     return out.getvalue()

@@ -487,6 +487,13 @@ def run_report(
     click.echo(
         f"Policy deadlines: {len(management['deadlines'])} | SD-WAN domains: {len(management['sdwan'])}"
     )
+    if not standalone:
+        vulnerability = result.vulnerability_audit or {}
+        click.echo(
+            f"Firmware vulnerabilities: {vulnerability.get('total', 0)} known CVE(s)"
+            f" (critical {vulnerability.get('critical', 0)}, high {vulnerability.get('high', 0)},"
+            f" KEV {vulnerability.get('kev', 0)})"
+        )
     if pdf_path:
         click.echo(f"PDF report: {pdf_path}")
     if not management["backup"]["reliable"]:

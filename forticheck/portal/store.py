@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import tempfile
 from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -23,7 +24,7 @@ ROLES = ("admin", "auditor", "viewer")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
   name TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','auditor','viewer')),
-  password TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+  password TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, totp_secret TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   digest TEXT PRIMARY KEY, account TEXT REFERENCES accounts(name), expires INTEGER NOT NULL
@@ -89,6 +90,9 @@ def connect(path: Path, *, write=False):
             yield db
 
 
+SCHEMA_VERSION = 2
+
+
 def initialize(path: Path) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not path.exists():
@@ -96,6 +100,65 @@ def initialize(path: Path) -> None:
     with connect(path) as db:
         db.executescript(SCHEMA)
         db.execute("PRAGMA journal_mode=WAL")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS schema_meta (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)"
+        )
+        current = db.execute("SELECT version FROM schema_meta WHERE id=1").fetchone()
+        if current is not None and current[0] > SCHEMA_VERSION:
+            raise ValueError("Portal database schema is newer than this application")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
+        if "totp_secret" not in columns:
+            db.execute("ALTER TABLE accounts ADD COLUMN totp_secret TEXT")
+        if current is None:
+            db.execute("INSERT INTO schema_meta VALUES(1,?)", (SCHEMA_VERSION,))
+        elif current[0] < SCHEMA_VERSION:
+            db.execute("UPDATE schema_meta SET version=? WHERE id=1", (SCHEMA_VERSION,))
+
+
+def backup_database(path: Path) -> bytes:
+    """Create a consistent SQLite snapshot without exposing an open WAL file."""
+    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as handle:
+        temp_path = Path(handle.name)
+    try:
+        with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(temp_path)) as target:
+            source.backup(target)
+        return temp_path.read_bytes()
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def restore_database(path: Path, raw: bytes) -> None:
+    """Validate an uploaded SQLite portal snapshot before replacing current data."""
+    required = {"accounts", "sessions", "devices", "observations", "tasks", "reports"}
+    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as handle:
+        temp_path = Path(handle.name)
+    try:
+        temp_path.write_bytes(raw)
+        try:
+            with closing(sqlite3.connect(temp_path)) as uploaded:
+                integrity = uploaded.execute("PRAGMA integrity_check").fetchone()
+                if not integrity or integrity[0] != "ok":
+                    raise ValueError("incomplete")
+                tables = {
+                    row[0]
+                    for row in uploaded.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                }
+                if not required.issubset(tables):
+                    raise ValueError("incomplete")
+                if not uploaded.execute(
+                    "SELECT 1 FROM accounts WHERE role='admin' AND enabled=1"
+                ).fetchone():
+                    raise ValueError("incomplete")
+                with closing(sqlite3.connect(path)) as target:
+                    uploaded.backup(target)
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("incomplete") from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
+    for suffix in ("-wal", "-shm"):
+        sidecar = path.with_name(path.name + suffix)
+        sidecar.unlink(missing_ok=True)
+    initialize(path)
 
 
 def audit(db, actor: str, event: str, target="") -> None:
@@ -387,7 +450,17 @@ def dashboard(db, device: int | None = None, masked: bool = False) -> dict:
         data = [d["latest"][field] for d in devices.values() if d["latest"][field] is not None]
         scores[field] = round(sum(data) / len(data), 1) if data else None
     security = {}
-    for field in ("risk", "cis", "findings", "hardening", "coverage", "network", "nat", "secrets"):
+    for field in (
+        "risk",
+        "cis",
+        "findings",
+        "hardening",
+        "coverage",
+        "network",
+        "nat",
+        "secrets",
+        "vulnerabilities",
+    ):
         values = [
             d["latest"][field]
             for d in devices.values()

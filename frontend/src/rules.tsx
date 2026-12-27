@@ -342,6 +342,7 @@ export function Rules({
   const [query, search] = useState(""),
     [check, filter] = useState(""),
     [domain, scope] = useState("");
+  const [onlyFlagged, flagOnly] = useState(false);
   const [limit, show] = useState(50);
   const rules: Rule[] = useMemo(
     () =>
@@ -405,7 +406,9 @@ export function Rules({
     for (const rule of matches) for (const code of rule.checks) next.set(code, (next.get(code) ?? 0) + 1);
     return next;
   }, [matches]);
-  const rows = matches.filter((r) => !check || r.checks.includes(check));
+  const rows = matches.filter(
+    (r) => (!check || r.checks.includes(check)) && (!onlyFlagged || r.checks.length > 0),
+  );
   const flagged = matches.filter((r) => r.checks.length).length;
   const severe = matches.filter((r) => ["critical", "high"].includes(worstRisk(r.checks))).length;
   const clean = matches.length - flagged;
@@ -540,6 +543,17 @@ export function Rules({
             <option key={d}>{d}</option>
           ))}
         </select>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={onlyFlagged}
+            onChange={(e) => {
+              show(50);
+              flagOnly(e.target.checked);
+            }}
+          />
+          {t("Yalnızca işaretliler", "Flagged only")}
+        </label>
       </div>
       <div className="toolbar rule-filters">
         {["", ...Object.keys(audit?.counts ?? {})].map((k) => (

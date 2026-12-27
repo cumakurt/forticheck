@@ -65,7 +65,12 @@ where = ["."]
 include = ["forticheck*"]
 
 [tool.setuptools.package-data]
-forticheck = ["reporting/templates/*.html", "reporting/*.svg", "portal/static/*"]
+forticheck = [
+    "reporting/templates/*.html",
+    "reporting/*.svg",
+    "portal/static/*",
+    "data/*.json",
+]
 
 [tool.ruff]
 target-version = "py311"

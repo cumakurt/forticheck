@@ -19,7 +19,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8787/', timeout=3)"]
+      test: ["CMD", "python", "-c", "import json; from urllib.request import urlopen; assert json.load(urlopen('http://127.0.0.1:8787/api/health', timeout=3))['status']=='ok'"]
       interval: 30s
       timeout: 5s
       retries: 3

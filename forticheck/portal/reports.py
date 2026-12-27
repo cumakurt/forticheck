@@ -7,6 +7,7 @@ import io
 from datetime import date, timedelta
 from html import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from docx import Document
 from docx.shared import Inches, RGBColor
@@ -15,10 +16,12 @@ from openpyxl.drawing.image import Image
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from forticheck.portal import notify
 from forticheck.portal.store import audit, dashboard, now
 
 MIME = {
     "html": "text/html",
+    "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
@@ -171,7 +174,7 @@ def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
     def text(value):
         return str(value) if value is not None and value != "" else "—"
 
-    if fmt == "html":
+    if fmt in {"html", "pdf"}:
         logo = (
             "data:image/png;base64," + theme["logo"]
             if image
@@ -196,7 +199,20 @@ def render(data: dict, lang: str, audience: str, fmt: str) -> bytes:
             for row in rows:
                 html.append("<tr>" + "".join(f"<td>{escape(text(v))}</td>" for v in row) + "</tr>")
             html.append("</tbody></table></section>")
-        return ("".join(html) + "</html>").encode()
+        content = ("".join(html) + "</html>").encode()
+        if fmt == "html":
+            return content
+        from forticheck.reporting.html_pdf import html_to_pdf
+
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "report.html"
+            target = Path(tmp) / "report.pdf"
+            source.write_bytes(content)
+            try:
+                html_to_pdf(source, target)
+            except ValueError as exc:
+                raise ValueError("pdf") from exc
+            return target.read_bytes()
     if fmt == "xlsx":
         book = Workbook()
         book.remove(book.active)
@@ -263,4 +279,15 @@ def run_due(db, today: date) -> int:
             (row["id"], row["id"]),
         )
         audit(db, "scheduler", "report.created", row["id"])
+        created = now()
+        outcome = notify.deliver(
+            schedule=row["id"],
+            fmt=row["format"],
+            created=created,
+            content=content,
+            lang=row["lang"],
+            audience=row["audience"],
+        )
+        if outcome != "disabled":
+            audit(db, "scheduler", "report.delivered", f"{row['id']} / {outcome}")
     return len(due)

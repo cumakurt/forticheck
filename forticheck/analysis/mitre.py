@@ -37,7 +37,72 @@ CATEGORY_MITRE: dict[FindingCategory, list[str]] = {
     FindingCategory.TUNNEL_RISK: ["T1040", "T1133"],
     FindingCategory.USER_DISABLED: ["T1078"],
     FindingCategory.VPN_SPLIT_TUNNEL: ["T1133"],
+    FindingCategory.FIRMWARE_VULNERABILITY: ["T1190", "T1068", "T1203"],
 }
+
+MITRE_TACTICS: dict[str, str] = {
+    "TA0001": "Initial Access",
+    "TA0002": "Execution",
+    "TA0003": "Persistence",
+    "TA0004": "Privilege Escalation",
+    "TA0005": "Defense Evasion",
+    "TA0006": "Credential Access",
+    "TA0007": "Discovery",
+    "TA0008": "Lateral Movement",
+    "TA0009": "Collection",
+    "TA0010": "Exfiltration",
+    "TA0011": "Command and Control",
+    "TA0040": "Impact",
+}
+
+MITRE_TECHNIQUES: dict[str, tuple[str, list[str]]] = {
+    "T1040": ("Network Sniffing", ["TA0006", "TA0007"]),
+    "T1068": ("Exploitation for Privilege Escalation", ["TA0004"]),
+    "T1078": ("Valid Accounts", ["TA0001", "TA0003", "TA0004", "TA0005"]),
+    "T1133": ("External Remote Services", ["TA0001", "TA0003"]),
+    "T1190": ("Exploit Public-Facing Application", ["TA0001"]),
+    "T1199": ("Trusted Relationship", ["TA0001"]),
+    "T1203": ("Exploitation for Client Execution", ["TA0002"]),
+    "T1210": ("Exploitation of Remote Services", ["TA0008"]),
+    "T1021": ("Remote Services", ["TA0008"]),
+    "T1021.001": ("Remote Services: Remote Desktop Protocol", ["TA0008"]),
+    "T1021.002": ("Remote Services: SMB/Windows Admin Shares", ["TA0008"]),
+    "T1021.004": ("Remote Services: SSH", ["TA0008"]),
+    "T1499": ("Endpoint Denial of Service", ["TA0040"]),
+    "T1553": ("Subvert Trust Controls", ["TA0005"]),
+    "T1557": ("Adversary-in-the-Middle", ["TA0006", "TA0009"]),
+    "T1562": ("Impair Defenses", ["TA0005"]),
+    "T1562.001": ("Impair Defenses: Disable or Modify Tools", ["TA0005"]),
+    "T1562.004": ("Impair Defenses: Disable or Modify System Firewall", ["TA0005"]),
+}
+
+
+def technique_name(identifier: str) -> str:
+    return MITRE_TECHNIQUES.get(identifier, (identifier, []))[0]
+
+
+def tactic_name(identifier: str) -> str:
+    return MITRE_TACTICS.get(identifier, identifier)
+
+
+def technique_url(identifier: str) -> str:
+    parts = identifier.split(".")
+    if len(parts) == 2:
+        return f"https://attack.mitre.org/techniques/{parts[0]}/{parts[1]}/"
+    return f"https://attack.mitre.org/techniques/{parts[0]}/"
+
+
+def tactic_url(identifier: str) -> str:
+    return f"https://attack.mitre.org/tactics/{identifier}/"
+
+
+def tactics_for(techniques: list[str]) -> list[str]:
+    tactics: list[str] = []
+    for identifier in techniques:
+        for tactic in MITRE_TECHNIQUES.get(identifier, ("", []))[1]:
+            if tactic not in tactics:
+                tactics.append(tactic)
+    return tactics
 
 SERVICE_MITRE: dict[str, list[str]] = {
     "rdp": ["T1021.001", "T1133"],
@@ -78,4 +143,5 @@ def techniques_for(finding: Finding) -> list[str]:
 def annotate_findings(findings: list[Finding]) -> list[Finding]:
     for finding in findings:
         finding.mitre = techniques_for(finding)
+        finding.mitre_tactics = tactics_for(finding.mitre)
     return findings

@@ -2,7 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { NetworkBoard, NatBoard, SecretsBoard } from "./hygiene";
 import { Rules } from "./rules";
-import { Analysis, Archive, ConfirmDialog, Translate, api, downloadAnalysis, go, pct, stamp, text } from "./shared";
+import {
+  Analysis,
+  Archive,
+  ConfirmDialog,
+  Translate,
+  api,
+  downloadAnalysis,
+  downloadBundle,
+  go,
+  pct,
+  stamp,
+  text,
+} from "./shared";
 import {
   AnalyzeBoard,
   CisBoard,
@@ -23,6 +35,7 @@ import {
   UserBoard,
   VdomBoard,
   VpnBoard,
+  VulnerabilityBoard,
   WhatIfBoard,
   ZoneBoard,
   findingsOf,
@@ -389,13 +402,30 @@ export function AnalysesPage({
                             {format.toUpperCase()}
                           </button>
                         ))}
+                      {!readonly && !!row.formats.length && (
+                        <button
+                          type="button"
+                          className="plain"
+                          onClick={() =>
+                            downloadBundle(row.id).catch((error) =>
+                              onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
+                            )
+                          }
+                        >
+                          ZIP
+                        </button>
+                      )}
                       {admin && (
                         <button
                           type="button"
                           className="plain"
                           onClick={async () => {
-                            await api("analyses/" + row.id + "/archive?archived=" + String(!archived), "POST", {});
-                            await load(archive.page);
+                            try {
+                              await api("analyses/" + row.id + "/archive?archived=" + String(!archived), "POST", {});
+                              await load(archive.page);
+                            } catch (error) {
+                              onError(errors[(error as Error).message] || t("İşlem tamamlanamadı.", "The action failed."));
+                            }
                           }}
                         >
                           {archived ? t("Geri al", "Restore") : t("Arşivle", "Archive")}
@@ -494,41 +524,67 @@ export function AnalysisDetail({
   const [query, setQuery] = useState("");
   const [severity, setSeverity] = useState("");
   const [category, setCategory] = useState("");
+  const [zone, setZone] = useState("");
+  const [sort, setSort] = useState("");
   const [openFinding, setOpenFinding] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
+    setLoadFailed(false);
     api("analyses/" + id)
-      .then(setRecord)
-      .catch((error) => onError(errors[(error as Error).message] || t("Kayıt bulunamadı", "Record not found")));
+      .then((value) => {
+        setRecord(value);
+        setLoadFailed(false);
+      })
+      .catch((error) => {
+        setLoadFailed(true);
+        onError(errors[(error as Error).message] || t("Kayıt bulunamadı", "Record not found"));
+      });
   }, [id]);
 
   const payload = record?.payload;
   const management = payload?.management || (record?.kind === "manage" ? payload : null);
   const findings = findingsOf(payload);
-  const visible = useMemo(
+  const visible = useMemo(() => {
+    const filtered = findings.filter((finding: any) => {
+      const hay = [
+        finding.id,
+        finding.title,
+        finding.description,
+        ...(finding.affected_policies || []),
+        ...(finding.affected_zones || []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return (
+        (!severity || finding.severity === severity) &&
+        (!category || finding.category === category) &&
+        (!zone || (finding.affected_zones || []).includes(zone)) &&
+        hay.includes(query.toLowerCase())
+      );
+    });
+    if (sort === "risk")
+      return [...filtered].sort((a: any, b: any) => Number(b.risk_score || 0) - Number(a.risk_score || 0));
+    if (sort === "severity") {
+      const rank: Record<string, number> = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+      return [...filtered].sort(
+        (a: any, b: any) => (rank[b.severity] || 0) - (rank[a.severity] || 0),
+      );
+    }
+    return filtered;
+  }, [findings, query, severity, category, zone, sort]);
+  const zonesInFindings = useMemo(
     () =>
-      findings.filter((finding: any) => {
-        const hay = [
-          finding.id,
-          finding.title,
-          finding.description,
-          ...(finding.affected_policies || []),
-          ...(finding.affected_zones || []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return (
-          (!severity || finding.severity === severity) &&
-          (!category || finding.category === category) &&
-          hay.includes(query.toLowerCase())
-        );
-      }),
-    [findings, query, severity, category],
+      [...new Set(findings.flatMap((finding: any) => finding.affected_zones || []))].sort() as string[],
+    [findings],
   );
 
   const openFindings = (nextSeverity = "", nextCategory = "") => {
+    setQuery("");
+    setZone("");
+    setSort("");
     setSeverity(nextSeverity);
     setCategory(nextCategory);
     setSection("findings");
@@ -536,7 +592,22 @@ export function AnalysisDetail({
   const pickSeverity = (level: string) => openFindings(level, "");
   const pickCategory = (key: string) => openFindings("", key);
 
-  if (!record) return <section className="card">{t("Yükleniyor", "Loading")}</section>;
+  if (!record)
+    return (
+      <section className="card">
+        {loadFailed ? (
+          <>
+            <h2>{t("Kayıt bulunamadı", "Record not found")}</h2>
+            <p>{t("Bu analiz silinmiş veya erişilemiyor olabilir.", "This analysis may be deleted or unavailable.")}</p>
+            <button type="button" className="plain" onClick={() => go("analyses")}>
+              {t("Analizlere dön", "Back to analyses")}
+            </button>
+          </>
+        ) : (
+          t("Yükleniyor", "Loading")
+        )}
+      </section>
+    );
 
   const sections =
     record.kind === "diff"
@@ -558,7 +629,7 @@ export function AnalysisDetail({
           ]
         : [
             ["overview", t("Özet", "Overview")],
-            ["scope", t("Kapsam", "Scope")],
+            ["scope", t("Değerlendirme kapsamı", "Scope")],
             ["findings", t("Bulgular", "Findings")],
             ["delta", t("Değişim", "Change")],
             ["paths", t("Saldırı yolları", "Attack paths")],
@@ -571,6 +642,7 @@ export function AnalysisDetail({
             ["users", t("Kullanıcılar", "Users")],
             ["vpn", "VPN"],
             ["cis", "CIS"],
+            ["vulnerabilities", t("Zafiyetler", "Vulnerabilities")],
             ["hardening", t("Sıkılaştırma", "Hardening")],
             ["coverage", t("Kapsam", "Coverage")],
             ["network", t("Ağ bütünlüğü", "Network integrity")],
@@ -580,12 +652,17 @@ export function AnalysisDetail({
             ["targets", t("Hedefler", "Targets")],
             ["ruleset", t("Kural envanteri", "Rule inventory")],
             ["management", t("Yönetim", "Management")],
-          ];
+          ].filter(([key]) => key !== "management" || !!management);
   if (management?.rule_audit || management?.policies?.length)
     sections.splice(1, 0, ["rules", t("Kural denetimi", "Rule review")]);
-  if (management?.deadlines?.length) sections.push(["deadlines", t("Bitiş tarihleri", "Deadlines")]);
-  if (management?.sdwan?.length) sections.push(["sdwan", "SD-WAN"]);
-  if ((payload?.vdom_summaries || management?.vdom_summaries || []).length)
+  if (management?.deadlines?.length && !sections.some(([key]) => key === "deadlines"))
+    sections.push(["deadlines", t("Bitiş tarihleri", "Deadlines")]);
+  if (management?.sdwan?.length && !sections.some(([key]) => key === "sdwan"))
+    sections.push(["sdwan", "SD-WAN"]);
+  if (
+    (payload?.vdom_summaries || management?.vdom_summaries || []).length &&
+    !sections.some(([key]) => key === "vdoms")
+  )
     sections.push(["vdoms", "VDOM"]);
 
   async function removeReport() {
@@ -642,6 +719,19 @@ export function AnalysisDetail({
                   {format.toUpperCase()}
                 </button>
               ))}
+            {!readonly && !!record.formats.length && (
+              <button
+                type="button"
+                className="plain"
+                onClick={() =>
+                  downloadBundle(record.id).catch((error) =>
+                    onError(errors[(error as Error).message] || t("İndirilemedi", "Download failed")),
+                  )
+                }
+              >
+                ZIP
+              </button>
+            )}
             {!readonly && payload?.remediation_script && (
               <button
                 type="button"
@@ -793,6 +883,19 @@ export function AnalysisDetail({
                 </option>
               ))}
             </select>
+            <select value={zone} onChange={(e) => setZone(e.target.value)}>
+              <option value="">{t("Tüm bölgeler", "All zones")}</option>
+              {zonesInFindings.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="">{t("Varsayılan sıra", "Default order")}</option>
+              <option value="risk">{t("Riski yüksek önce", "Highest risk first")}</option>
+              <option value="severity">{t("Önem derecesine göre", "Sort by severity")}</option>
+            </select>
             <button
               type="button"
               className="plain"
@@ -800,6 +903,8 @@ export function AnalysisDetail({
                 setQuery("");
                 setSeverity("");
                 setCategory("");
+                setZone("");
+                setSort("");
               }}
             >
               {t("Sıfırla", "Reset")}
@@ -921,7 +1026,9 @@ export function AnalysisDetail({
           reportId={record.id}
           readonly={readonly}
           canLive={!!record.backup}
-          onError={onError}
+          onError={(message) =>
+            onError(errors[message] || t("Senaryo hesaplanamadı.", "Could not calculate the scenario."))
+          }
         />
       )}
       {section === "ipv6" && <Ipv6Board t={t} payload={payload} />}
@@ -944,6 +1051,7 @@ export function AnalysisDetail({
       {section === "users" && <UserBoard t={t} payload={payload} />}
       {section === "vpn" && <VpnBoard t={t} payload={payload} />}
       {section === "cis" && <CisBoard t={t} payload={payload} />}
+      {section === "vulnerabilities" && <VulnerabilityBoard t={t} payload={payload} />}
       {section === "hardening" && <HardeningBoard t={t} payload={payload} />}
       {section === "coverage" && <CoverageBoard t={t} payload={payload} />}
       {section === "network" && <NetworkBoard t={t} payload={payload} />}
@@ -1137,22 +1245,34 @@ function ManagementView({
   if (section === "compare") {
     const baseline = management.baseline || {};
     const peers = management.peers || [];
+    const difference = (row: any) => {
+      if (Array.isArray(row?.errors) && row.errors.length) return text(row.errors);
+      const drift = row?.drift || row?.differences;
+      if (drift && typeof drift === "object" && !Array.isArray(drift)) {
+        const entries = Object.entries(drift).filter(([, values]) => Array.isArray(values) && values.length);
+        if (entries.length)
+          return entries.map(([kind, values]) => `${kind}: ${(values as unknown[]).length}`).join(" · ");
+        return "—";
+      }
+      if (drift) return text(drift);
+      return "—";
+    };
     const rows = [
       baseline && Object.keys(baseline).length
         ? [
             t("Taban", "Baseline"),
             baseline.file || "—",
-            baseline.status || baseline.reliable || "—",
+            baseline.status || (baseline.reliable === false ? "unreliable" : "—"),
             baseline.sha256 || "—",
-            text(baseline.errors || baseline.changed || baseline.drift || baseline.differences),
+            difference(baseline),
           ]
         : null,
       ...peers.map((peer: any, index: number) => [
         t("Eş", "Peer") + " " + (index + 1),
         peer.file || "—",
-        peer.status || peer.reliable || "—",
+        peer.status || (peer.reliable === false ? "unreliable" : "—"),
         peer.sha256 || "—",
-        text(peer.errors || peer.changed || peer.drift || peer.differences),
+        difference(peer),
       ]),
     ].filter(Boolean);
     return (
@@ -1192,15 +1312,17 @@ function ManagementView({
   }
   if (section === "history") {
     const history = management.history || {};
+    const months = history.months || history.trend || [];
     return (
       <section className="card">
         <h2>{t("Yönetim geçmişi", "Management history")}</h2>
         <div className="detail-grid">
           {[
             [t("Durum", "Status"), history.status],
+            [t("Önceki kayıt", "Previous observation"), history.previous],
             [t("Açılan", "Opened"), (history.opened || []).length],
             [t("Kapanan", "Closed"), (history.closed || []).length],
-            [t("Süre", "Duration"), history.duration_days ?? history.days],
+            [t("Ortalama çözüm süresi (gün)", "Mean resolution days"), history.mean_resolution_days],
           ].map(([label, value]) => (
             <div key={String(label)}>
               <small>{label}</small>
@@ -1208,21 +1330,35 @@ function ManagementView({
             </div>
           ))}
         </div>
-        {!!(history.trend || []).length && (
+        {!!months.length && (
           <table>
             <thead>
               <tr>
-                {[t("Ay", "Month"), t("Yönetişim", "Governance"), t("Bekleyen", "Pending")].map((heading) => (
+                {[
+                  t("Ay", "Month"),
+                  t("Yönetişim", "Governance"),
+                  "CIS",
+                  t("Bulgu", "Findings"),
+                  t("Açılan", "Opened"),
+                  t("Kapanan", "Closed"),
+                  t("Bekleyen", "Pending"),
+                  t("Değişiklik", "Changes"),
+                ].map((heading) => (
                   <th key={heading}>{heading}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {(history.trend || []).map((item: any) => (
+              {months.map((item: any) => (
                 <tr key={item.month || item.observed}>
                   <td>{item.month || item.observed}</td>
-                  <td>{text(item.governance)}</td>
+                  <td>{text(item.governance ?? item.compliance)}</td>
+                  <td>{text(item.cis)}</td>
+                  <td>{text(item.findings)}</td>
+                  <td>{text(item.opened)}</td>
+                  <td>{text(item.closed)}</td>
                   <td>{text(item.pending)}</td>
+                  <td>{text(item.changes)}</td>
                 </tr>
               ))}
             </tbody>

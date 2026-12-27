@@ -9,6 +9,49 @@ export const TONE: Record<string, string> = {
   low: "#4384ed",
   info: "#a7b7ce",
 };
+export const MITRE_TACTICS: Record<string, string> = {
+  TA0001: "Initial Access",
+  TA0002: "Execution",
+  TA0003: "Persistence",
+  TA0004: "Privilege Escalation",
+  TA0005: "Defense Evasion",
+  TA0006: "Credential Access",
+  TA0007: "Discovery",
+  TA0008: "Lateral Movement",
+  TA0009: "Collection",
+  TA0010: "Exfiltration",
+  TA0011: "Command and Control",
+  TA0040: "Impact",
+};
+export const MITRE_TECHNIQUES: Record<string, [string, string[]]> = {
+  T1040: ["Network Sniffing", ["TA0006", "TA0007"]],
+  T1068: ["Exploitation for Privilege Escalation", ["TA0004"]],
+  T1078: ["Valid Accounts", ["TA0001", "TA0003", "TA0004", "TA0005"]],
+  T1133: ["External Remote Services", ["TA0001", "TA0003"]],
+  T1190: ["Exploit Public-Facing Application", ["TA0001"]],
+  T1199: ["Trusted Relationship", ["TA0001"]],
+  T1203: ["Exploitation for Client Execution", ["TA0002"]],
+  T1210: ["Exploitation of Remote Services", ["TA0008"]],
+  T1021: ["Remote Services", ["TA0008"]],
+  "T1021.001": ["Remote Services: Remote Desktop Protocol", ["TA0008"]],
+  "T1021.002": ["Remote Services: SMB/Windows Admin Shares", ["TA0008"]],
+  "T1021.004": ["Remote Services: SSH", ["TA0008"]],
+  T1499: ["Endpoint Denial of Service", ["TA0040"]],
+  T1553: ["Subvert Trust Controls", ["TA0005"]],
+  T1557: ["Adversary-in-the-Middle", ["TA0006", "TA0009"]],
+  T1562: ["Impair Defenses", ["TA0005"]],
+  "T1562.001": ["Impair Defenses: Disable or Modify Tools", ["TA0005"]],
+  "T1562.004": ["Impair Defenses: Disable or Modify System Firewall", ["TA0005"]],
+};
+export function techniqueUrl(id: string) {
+  const [base, sub] = id.split(".");
+  return sub
+    ? `https://attack.mitre.org/techniques/${base}/${sub}/`
+    : `https://attack.mitre.org/techniques/${base}/`;
+}
+export function tacticUrl(id: string) {
+  return `https://attack.mitre.org/tactics/${id}/`;
+}
 
 type Labels = Record<string, string>;
 type Finding = {
@@ -23,6 +66,7 @@ type Finding = {
   remediation?: string;
   details?: Record<string, unknown>;
   mitre?: string[];
+  mitre_tactics?: string[];
 };
 
 export function findingsOf(payload: any): Finding[] {
@@ -553,6 +597,12 @@ export function FindingCard({
   readonly?: boolean;
   onSave?: (task: { id: number; owner: string; status: string; due: string; version: number }) => void;
 }) {
+  const tactics =
+    finding.mitre_tactics && finding.mitre_tactics.length
+      ? finding.mitre_tactics
+      : Array.from(
+          new Set((finding.mitre || []).flatMap((item) => MITRE_TECHNIQUES[item]?.[1] || [])),
+        );
   return (
     <article className={"finding-card sev-" + finding.severity}>
       <div className="finding-top">
@@ -580,14 +630,34 @@ export function FindingCard({
           <b>{t("Önerilen işlem", "Recommended action")}:</b> {finding.remediation}
         </p>
       )}
-      {finding.mitre && finding.mitre.length > 0 && (
-        <p className="chip-row">
-          {finding.mitre.map((item) => (
-            <span key={item} className="chip">
-              {item}
-            </span>
+      {((finding.mitre && finding.mitre.length > 0) || tactics.length > 0) && (
+        <div className="mitre-row">
+          <small>{t("MITRE ATT&CK", "MITRE ATT&CK")}</small>
+          {finding.mitre?.map((item) => (
+            <a
+              key={item}
+              className="chip mitre-link"
+              href={techniqueUrl(item)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={MITRE_TECHNIQUES[item]?.[0] || item}
+            >
+              {item} {MITRE_TECHNIQUES[item]?.[0] || ""}
+            </a>
           ))}
-        </p>
+          {tactics.map((item) => (
+            <a
+              key={item}
+              className="chip tactic-link"
+              href={tacticUrl(item)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={MITRE_TACTICS[item] || item}
+            >
+              {item} {MITRE_TACTICS[item] || ""}
+            </a>
+          ))}
+        </div>
       )}
       {open && (
         <div className="finding-detail">
@@ -2055,6 +2125,20 @@ export function WhatIfBoard({
   const rows = payload?.what_if || [];
   const [live, setLive] = useState<any>(null);
   const [busy, setBusy] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  async function calculate(ids: string[]) {
+    if (!ids.length) return;
+    setBusy(ids.join(","));
+    try {
+      const body = new FormData();
+      for (const id of ids) body.append("policy_id", id);
+      setLive(await api("analyses/" + reportId + "/what-if", "POST", body));
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
   const chart = useMemo(
     () => ({
       tooltip: { trigger: "axis" },
@@ -2088,6 +2172,23 @@ export function WhatIfBoard({
         </p>
       )}
       {!rows.length && <p>{t("Senaryo yok.", "No scenarios.")}</p>}
+      {!!rows.length && !readonly && canLive && (
+        <div className="toolbar">
+          <button
+            type="button"
+            disabled={!!busy || !selected.length}
+            onClick={() => void calculate(selected)}
+          >
+            {t("Seçilenleri hesapla", "Recalculate selected")} ({selected.length})
+          </button>
+          <small>
+            {t(
+              "Birden fazla politikayı birlikte kapatarak etkiyi karşılaştırın.",
+              "Combine multiple disabled policies to compare their effect.",
+            )}
+          </small>
+        </div>
+      )}
       {!!rows.length && (
         <div className="scroll">
           <table>
@@ -2110,7 +2211,24 @@ export function WhatIfBoard({
             <tbody>
               {rows.map((row: any) => (
                 <tr key={row.policy_id}>
-                  <td>{row.policy_id}</td>
+                  <td>
+                    {!readonly && canLive && (
+                      <input
+                        type="checkbox"
+                        aria-label={String(row.policy_id)}
+                        checked={selected.includes(String(row.policy_id))}
+                        onChange={(event) => {
+                          const id = String(row.policy_id);
+                          setSelected((current) =>
+                            event.target.checked
+                              ? [...current, id]
+                              : current.filter((item) => item !== id),
+                          );
+                        }}
+                      />
+                    )}{" "}
+                    {row.policy_id}
+                  </td>
                   <td>{row.baseline_paths}</td>
                   <td>{row.baseline_pairs}</td>
                   <td>{row.closed_paths}</td>
@@ -2123,18 +2241,7 @@ export function WhatIfBoard({
                         type="button"
                         className="plain"
                         disabled={!!busy}
-                        onClick={async () => {
-                          setBusy(row.policy_id);
-                          try {
-                            const body = new FormData();
-                            body.set("policy_id", row.policy_id);
-                            setLive(await api("analyses/" + reportId + "/what-if", "POST", body));
-                          } catch (error) {
-                            onError((error as Error).message);
-                          } finally {
-                            setBusy("");
-                          }
-                        }}
+                        onClick={() => void calculate([String(row.policy_id)])}
                       >
                         {t("Yeniden hesapla", "Recalculate")}
                       </button>
@@ -2149,7 +2256,23 @@ export function WhatIfBoard({
       {live && (
         <p className="notice">
           {t("Canlı sonuç", "Live result")}: {live.disabled?.join(", ")} · {t("kalan yol", "remaining paths")}{" "}
-          {live.attack_paths} · {t("kalan çift", "remaining pairs")} {live.exposure_pairs}
+          {live.attack_paths} · {t("kalan çift", "remaining pairs")} {live.exposure_pairs}{" "}
+          <button
+            type="button"
+            className="plain"
+            onClick={() => {
+              const url = URL.createObjectURL(
+                new Blob([JSON.stringify(live, null, 2)], { type: "application/json" }),
+              );
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = "forticheck-what-if.json";
+              link.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            {t("JSON indir", "Download JSON")}
+          </button>
         </p>
       )}
     </section>
@@ -3036,6 +3159,172 @@ export function CoverageBoard({ t, payload }: { t: Translate; payload: any }) {
             ["VXLAN", text(pTunnels.vxlan)],
           ]}
         />
+      </section>
+    </>
+  );
+}
+
+export function VulnerabilityBoard({ t, payload }: { t: Translate; payload: any }) {
+  const audit = payload?.vulnerability_audit || {};
+  const rows = audit.matches || [];
+  const [query, setQuery] = useState("");
+  const [severity, setSeverity] = useState("");
+  const [kevOnly, setKevOnly] = useState(false);
+  const visible = useMemo(
+    () =>
+      rows.filter((item: any) => {
+        const hay = [item.cve, item.title, item.description, ...(item.cwe || []), ...(item.affected_ranges || [])]
+          .join(" ")
+          .toLowerCase();
+        return (
+          (!severity || item.severity === severity) &&
+          (!kevOnly || item.kev) &&
+          hay.includes(query.trim().toLowerCase())
+        );
+      }),
+    [rows, query, severity, kevOnly],
+  );
+  const feed = audit.feed || {};
+  return (
+    <>
+      <div className="inspect-stats">
+        <div className="card inspect-stat">
+          <small>{t("FortiOS", "FortiOS")}</small>
+          <strong>{audit.version || "—"}</strong>
+        </div>
+        <div className="card inspect-stat">
+          <small>{t("Eşleşen CVE", "Matching CVEs")}</small>
+          <strong>{audit.total ?? 0}</strong>
+        </div>
+        <div className="card inspect-stat">
+          <small>{t("Kritik / Yüksek", "Critical / High")}</small>
+          <strong>
+            {audit.critical ?? 0} / {audit.high ?? 0}
+          </strong>
+        </div>
+        <div className="card inspect-stat">
+          <small>CISA KEV</small>
+          <strong>{audit.kev ?? 0}</strong>
+        </div>
+      </div>
+      <section className="card">
+        <h2>{t("Yazılım sürümü zafiyetleri", "Firmware version vulnerabilities")}</h2>
+        <p>
+          {audit.status === "unknown_version"
+            ? t(
+                "Yedek başlığında FortiOS sürümü bulunamadığı için CVE eşleştirmesi yapılamadı. Yedek başlığındaki #config-version satırını kontrol edin.",
+                "FortiOS version was not found in the backup header, so CVE matching was skipped. Check the #config-version line in the backup header.",
+              )
+            : audit.status === "not_affected"
+              ? t(
+                  "Mevcut beslemedeki bilinen CVE'lerin hiçbiri bu FortiOS sürümüyle eşleşmiyor.",
+                  "No known CVE in the current feed matches this FortiOS version.",
+                )
+              : t(
+                  "FortiOS sürümüne etki eden CVE kayıtları NVD ve CISA KEV beslemesine göre listelenir. Canlı cihazda doğrulama ve Fortinet danışmanlığı kontrolü gerekir.",
+                  "CVEs affecting the FortiOS version are listed from the NVD and CISA KEV feed. Verify against the live device and the Fortinet advisory.",
+                )}
+        </p>
+        <p className="muted">
+          {t("Model", "Model")}: {audit.model || "—"} · {t("Build", "Build")}: {audit.build || "—"} ·{" "}
+          {t("Besleme", "Feed")}: {feed.source || "NVD / CISA KEV"} · {feed.generated || "—"} ·{" "}
+          {feed.count ?? "—"} {t("kayıt", "entries")}
+        </p>
+        {!!rows.length && (
+          <div className="toolbar">
+            <input
+              placeholder={t("CVE, başlık veya açıklama ara", "Search CVE, title or description")}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <select value={severity} onChange={(event) => setSeverity(event.target.value)}>
+              <option value="">{t("Tüm önemler", "All severities")}</option>
+              {["critical", "high", "medium", "low"].map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={kevOnly}
+                onChange={(event) => setKevOnly(event.target.checked)}
+              />
+              CISA KEV
+            </label>
+          </div>
+        )}
+        {!!rows.length && (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  {[
+                    "CVE",
+                    t("Önem", "Severity"),
+                    "CVSS",
+                    "KEV",
+                    t("Yayın", "Published"),
+                    t("Etkilenen sürümler", "Affected ranges"),
+                    t("Özet", "Summary"),
+                    t("Bağlantılar", "Links"),
+                  ].map((heading) => (
+                    <th key={heading}>{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {!visible.length && (
+                  <tr>
+                    <td colSpan={8}>{t("Eşleşen CVE yok.", "No matching CVEs.")}</td>
+                  </tr>
+                )}
+                {visible.map((item: any) => (
+                  <tr key={item.cve}>
+                    <td>
+                      <strong>{item.cve}</strong>
+                    </td>
+                    <td>
+                      <span className={"sev-badge " + item.severity}>{item.severity}</span>
+                    </td>
+                    <td>{item.cvss ?? "—"}</td>
+                    <td>{item.kev ? <span className="tag red">KEV</span> : "—"}</td>
+                    <td>{item.published || "—"}</td>
+                    <td>{text(item.affected_ranges)}</td>
+                    <td>
+                      <strong>{item.title}</strong>
+                      <p>{item.description}</p>
+                      {!!(item.cwe || []).length && <small>{text(item.cwe)}</small>}
+                    </td>
+                    <td>
+                      <div className="downloads">
+                        <a
+                          className="plain"
+                          href={`https://nvd.nist.gov/vuln/detail/${item.cve}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          NVD
+                        </a>
+                        {item.vendor_advisory && (
+                          <a
+                            className="plain"
+                            href={item.vendor_advisory}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {t("Danışmanlık", "Advisory")}
+                          </a>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </>
   );

@@ -61,6 +61,7 @@ def build_management(
             "network": round(float((result.network_audit or {}).get("score") or 0), 1),
             "nat": round(float((result.nat_audit or {}).get("score") or 0), 1),
             "secrets": round(float((result.secrets_audit or {}).get("score") or 0), 1),
+            "vulnerabilities": int((result.vulnerability_audit or {}).get("total") or 0),
         }
         for finding in result.findings:
             report["actions"].append(

@@ -68,7 +68,9 @@ def backup_status(db_path: Path, report: int) -> dict | None:
             "SELECT id,created,expires,digest FROM backups WHERE report=? ORDER BY id DESC LIMIT 1",
             (report,),
         ).fetchone()
-    return dict(row) if row else None
+    if row is None or row["expires"] < datetime.now(UTC).date().isoformat():
+        return None
+    return dict(row)
 
 
 def drop_backup(db_path: Path, actor: str, report: int) -> bool:

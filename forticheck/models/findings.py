@@ -65,6 +65,7 @@ class FindingCategory(str, Enum):
     ROUTING_RISK = "routing_risk"
     FABRIC_RISK = "fabric_risk"
     TUNNEL_RISK = "tunnel_risk"
+    FIRMWARE_VULNERABILITY = "firmware_vulnerability"
 
 
 class Severity(str, Enum):
@@ -89,6 +90,7 @@ class Finding(BaseModel):
     remediation: str = ""
     details: dict = Field(default_factory=dict)  # engine-specific extra data
     mitre: list[str] = Field(default_factory=list)
+    mitre_tactics: list[str] = Field(default_factory=list)
 
 
 class RiskScoreBreakdown(BaseModel):
@@ -223,6 +225,7 @@ class AnalysisResult(BaseModel):
     network_audit: dict = Field(default_factory=dict)
     nat_audit: dict = Field(default_factory=dict)
     secrets_audit: dict = Field(default_factory=dict)
+    vulnerability_audit: dict = Field(default_factory=dict)
 
     @property
     def critical_findings(self) -> list[Finding]:

@@ -10,6 +10,12 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from forticheck.analysis.mitre import (
+    tactic_name,
+    tactic_url,
+    technique_name,
+    technique_url,
+)
 from forticheck.models.findings import AnalysisResult, Severity
 from forticheck.reporting.summary import FindingSummary
 
@@ -35,6 +41,10 @@ class ReportEngine:
         )
         self.env.filters["category_label"] = self._category_label
         self.env.filters["round_score"] = lambda x: round(x, 1)
+        self.env.filters["technique_name"] = technique_name
+        self.env.filters["technique_url"] = technique_url
+        self.env.filters["tactic_name"] = tactic_name
+        self.env.filters["tactic_url"] = tactic_url
 
     def _management_export(self) -> dict | None:
         """Filtered reports share aggregate metrics, never hidden security IDs."""
@@ -142,6 +152,7 @@ class ReportEngine:
             "network_audit": result.network_audit or {},
             "nat_audit": result.nat_audit or {},
             "secrets_audit": result.secrets_audit or {},
+            "vulnerability_audit": result.vulnerability_audit or {},
             "cis_findings": summary.cis_findings,
             "hidden_cis": summary.hidden_cis,
             "cis_passed": result.cis_score == 100 and not summary.hidden_cis,

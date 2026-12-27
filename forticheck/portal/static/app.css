@@ -1421,3 +1421,37 @@ dialog form > button {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+:where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--primary, #275ddc);
+  outline-offset: 2px;
+}
+.mitre-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+.mitre-row small {
+  color: var(--muted, #64748d);
+  font-weight: 600;
+}
+.chip.mitre-link,
+.chip.tactic-link,
+.downloads a.plain {
+  text-decoration: none;
+}
+.chip.mitre-link {
+  color: #9a3412;
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+.chip.tactic-link {
+  color: #1e40af;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+.chip.mitre-link:hover,
+.chip.tactic-link:hover {
+  text-decoration: underline;
+}

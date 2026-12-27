@@ -25,7 +25,7 @@ def management_summary(report: dict) -> dict:
         "governance": report["compliance"],
         "pending": report["pending"],
         "reliable": report["backup"]["reliable"],
-        **{key: security[key] for key in ("risk", "cis", "findings") if key in security},
+        **{key: security[key] for key in ("risk", "cis", "findings", "vulnerabilities") if key in security},
     }
 
 
@@ -116,11 +116,11 @@ def listing(
         params.append(kind)
     if query:
         if masked:
-            where += " AND CAST(id AS TEXT)=?"
+            where += " AND (CAST(id AS TEXT)=? OR lower('R-' || CAST(id AS TEXT))=lower(?))"
+            params.extend([query, query])
         else:
             where += " AND (instr(lower(device),lower(?)) OR CAST(id AS TEXT)=?)"
-            params.append(query)
-        params.append(query)
+            params.extend([query, query])
     total = db.execute("SELECT count(*) FROM reports" + where, params).fetchone()[0]
     rows = []
     for item in db.execute(

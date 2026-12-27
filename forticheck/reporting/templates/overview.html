@@ -41,6 +41,7 @@
     {% if m %}{{ nav('management', 'check', 'Management') }}{% endif %}
     {{ nav('findings', 'alert', 'Findings', total_findings) }}
     {{ nav('cis', 'shield', 'CIS benchmark') }}
+    {% if vulnerability_audit and vulnerability_audit.total is defined %}{{ nav('vulnerabilities', 'alert', 'Firmware vulnerabilities', vulnerability_audit.total) }}{% endif %}
     {{ nav('hardening', 'shield', 'Control plane') }}
     {{ nav('coverage', 'layers', 'Coverage') }}
     {% if attack_paths or zone_names or zones or interfaces or admin_users or vpn_tunnels %}
