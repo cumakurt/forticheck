@@ -79,30 +79,44 @@ def test_password_change_and_session_revocation(portal):
 
 
 def test_totp_enrollment_and_login(portal):
-    client, _ = portal
     from forticheck.portal import totp
 
+    client, path = portal
+    credentials = {"name": "test-admin", "password": PASSWORD}
+    assert client.get("/api/dashboard").json()["user"]["totp"] is False
     setup = client.post("/api/account/totp/setup", json={})
     assert setup.is_success
     secret = setup.json()["secret"]
     assert setup.json()["uri"].startswith("otpauth://totp/")
     assert (
-        client.put("/api/account/totp", json={"secret": secret, "code": "000000"}).status_code
+        client.put("/api/account/totp", json={"secret": secret, "code": "badbad"}).status_code
         == 422
     )
+    assert client.post("/api/logout", json={}).is_success
+    assert client.post("/api/login", json=credentials).is_success
+    assert client.get("/api/dashboard").json()["user"]["totp"] is False
     assert client.put(
         "/api/account/totp", json={"secret": secret, "code": totp.code_for(secret)}
     ).is_success
     assert client.get("/api/dashboard").json()["user"]["totp"] is True
     assert client.post("/api/logout", json={}).is_success
-    assert (
-        client.post("/api/login", json={"name": "test-admin", "password": PASSWORD}).status_code
-        == 401
-    )
-    assert client.post(
-        "/api/login",
-        json={"name": "test-admin", "password": PASSWORD, "code": totp.code_for(secret)},
-    ).is_success
+
+    challenge = client.post("/api/login", json=credentials)
+    assert challenge.status_code == 401 and challenge.json()["detail"] == "totp_required"
+    assert client.get("/api/dashboard").status_code == 401
+    with connect(path) as db:
+        assert (
+            db.execute("SELECT count(*) FROM audit WHERE event='login.failed'").fetchone()[0] == 0
+        )
+    wrong = client.post("/api/login", json={**credentials, "password": "wrong password"})
+    assert wrong.status_code == 401 and wrong.json()["detail"] == "login"
+    assert client.post("/api/login", json={**credentials, "code": "badbad"}).status_code == 401
+    assert client.get("/api/dashboard").status_code == 401
+    with connect(path) as db:
+        assert (
+            db.execute("SELECT count(*) FROM audit WHERE event='login.failed'").fetchone()[0] == 2
+        )
+    assert client.post("/api/login", json={**credentials, "code": totp.code_for(secret)}).is_success
     assert (
         client.post(
             "/api/account/totp/disable",
@@ -115,7 +129,7 @@ def test_totp_enrollment_and_login(portal):
         json={"password": PASSWORD, "code": totp.code_for(secret)},
     ).is_success
     assert client.post("/api/logout", json={}).is_success
-    assert client.post("/api/login", json={"name": "test-admin", "password": PASSWORD}).is_success
+    assert client.post("/api/login", json=credentials).is_success
 
 
 def test_audit_filters_and_pagination(portal):

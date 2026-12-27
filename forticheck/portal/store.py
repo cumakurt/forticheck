@@ -245,8 +245,9 @@ def account(
     ):
         raise ValueError("last_admin")
     encoded = HASHER.hash(password) if password else previous["password"]
+    # New accounts start without MFA. Keep any existing enrollment on account updates.
     db.execute(
-        """INSERT INTO accounts(name,role,password,enabled) VALUES(?,?,?,?)
+        """INSERT INTO accounts(name,role,password,enabled,totp_secret) VALUES(?,?,?,?,NULL)
         ON CONFLICT(name) DO UPDATE SET role=excluded.role,password=excluded.password,enabled=excluded.enabled""",
         (name, role, encoded, enabled),
     )

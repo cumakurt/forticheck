@@ -1,11 +1,12 @@
 // Run from the repository root after the frontend build. Uses an isolated SQLite DB.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { readFileSync } = require("node:fs");
+const python = process.env.PYTHON || ".venv/bin/python";
 const server = spawn(
-  process.env.PYTHON || ".venv/bin/python",
+  python,
   [
     "-u",
     "-c",
@@ -50,9 +51,14 @@ async function run() {
     await page.goto("http://127.0.0.1:" + port.toString().trim());
     const button = (name, root = page) => root.getByRole("button", { name, exact: true });
     const nav = (name) => button(name, page.locator("aside")).click();
-    await page.fill('main.login input[name="name"]', "tester");
-    await page.fill('main.login input[name="password"]', "local browser fixture");
-    await button("Oturum aç").click();
+    const loginCode = page.locator('main.login input[name="code"]');
+    async function submitCredentials(name) {
+      await page.fill('main.login input[name="name"]', name);
+      await page.fill('main.login input[name="password"]', "local browser fixture");
+      assert.equal(await loginCode.count(), 0);
+      await button("Oturum aç").click();
+    }
+    await submitCredentials("tester");
     await page.getByText("v2.0.0").waitFor();
     const conf = readFileSync("tests/samples/rule_review.conf");
     async function upload(name) {
@@ -112,9 +118,7 @@ async function run() {
     await button("Tüm cihazları göster").click();
     await page.getByText("Analiz arşivi · 3", { exact: true }).waitFor();
     await page.locator("aside .profile button").click();
-    await page.fill('main.login input[name="name"]', "reader");
-    await page.fill('main.login input[name="password"]', "local browser fixture");
-    await button("Oturum aç").click();
+    await submitCredentials("reader");
     await button("Analizler", page.locator("aside")).waitFor();
     assert.equal(
       await page
@@ -130,9 +134,7 @@ async function run() {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.setViewportSize({ width: 1360, height: 920 });
     await page.locator("aside .profile button").click();
-    await page.fill('main.login input[name="name"]', "tester");
-    await page.fill('main.login input[name="password"]', "local browser fixture");
-    await button("Oturum aç").click();
+    await submitCredentials("tester");
     await page.getByRole("button", { name: "Yedek yükle" }).click();
     await page.fill('dialog [name="name"]', "FirmwareFW");
     await page.locator('dialog [name="backup"]').setInputFiles("sample_fortigate_all_findings.conf");
@@ -200,8 +202,30 @@ async function run() {
     await page.locator("dialog[open] button", { hasText: "Sil" }).click();
     await page.getByText("Cihaz silindi.").waitFor();
     await page.getByRole("button", { name: "FirmwareFW", exact: true }).waitFor({ state: "detached" });
+
+    await button("İki adımlı doğrulama").click();
+    await button("Kurulumu başlat").click();
+    const secret = await page.getByLabel("Gizli anahtar", { exact: true }).inputValue();
+    const currentCode = () =>
+      execFileSync(python, ["-c", "from forticheck.portal.totp import code_for; print(code_for(input()))"], {
+        input: secret,
+        encoding: "utf8",
+      }).trim();
+    await page.fill('dialog input[name="code"]', currentCode());
+    await button("Etkinleştir").click();
+    await page.getByText("Kaydedildi", { exact: true }).waitFor();
+    await page.locator("aside .profile button").click();
+    await submitCredentials("tester");
+    await loginCode.waitFor();
+    assert.equal(await loginCode.evaluate((input) => input.required && input === document.activeElement), true);
+    await submitCredentials("reader");
+    await page.locator("aside .profile button").click();
+    await submitCredentials("tester");
+    await loginCode.fill(currentCode());
+    await button("Oturum aç").click();
+    await button("Kullanıcılar", page.locator("aside")).waitFor();
     assert.deepEqual(errors, []);
-    console.log("Portal desktop, mobile, MITRE link and vulnerability checks passed");
+    console.log("Portal desktop, mobile, optional MFA, MITRE link and vulnerability checks passed");
   } catch (e) {
     if (page) console.error((await page.locator("body").innerText()).slice(0, 1300));
     throw e;

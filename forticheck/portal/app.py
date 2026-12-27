@@ -276,9 +276,10 @@ def create_app(path: Path, *, secure: bool = False, scheduler: bool = True) -> F
         except VerificationError:
             success = False
         if success and row and row["totp_secret"]:
-            success = credentials.code is not None and totp.verify(
-                row["totp_secret"], credentials.code
-            )
+            if not credentials.code:
+                # Prompting for the second factor is not a failed login.
+                raise HTTPException(401, "totp_required")
+            success = totp.verify(row["totp_secret"], credentials.code)
         if not success or not row:
             with connect(path, write=True) as db:
                 audit(db, credentials.name, "login.failed")
@@ -286,8 +287,9 @@ def create_app(path: Path, *, secure: bool = False, scheduler: bool = True) -> F
         token = secrets.token_urlsafe(40)
         with connect(path, write=True) as db:
             if not db.execute(
-                "SELECT 1 FROM accounts WHERE name=? AND password=? AND enabled",
-                (row["name"], row["password"]),
+                """SELECT 1 FROM accounts
+                   WHERE name=? AND password=? AND totp_secret IS ? AND enabled""",
+                (row["name"], row["password"], row["totp_secret"]),
             ).fetchone():
                 raise HTTPException(401, "login")
             db.execute("DELETE FROM sessions WHERE expires<=?", (int(time.time()),))

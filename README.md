@@ -51,6 +51,8 @@ Run `forticheck` to start the local server and open the [portal](http://127.0.0.
 
 When there are no accounts, FortiCheck creates `admin` and a random password. `forticheck serve` prints the current admin username and password. Change your own password from the key button in the top bar after signing in. Subsequent launches keep the same account and print the current password again.
 
+**Two-factor authentication (MFA)** is off for new accounts in both Docker and local installations. Sign in with your username and password. To enable MFA, click the shield icon in the top bar and choose **Two-factor authentication → Start setup**. Add the secret to your authenticator app, enter the six-digit code and click **Enable**. On future sign-ins, the portal asks for a code after verifying your password.
+
 Redirected output disables initial password generation. For unattended startup, first run `forticheck account --name admin` in a terminal to set a 12–256 character password. This command also resets an existing administrator’s password.
 
 Turkish and English are available for the portal and its exports.
@@ -134,7 +136,7 @@ The reporting API associates documentation coverage with [ISO 27001 A.8.9](https
 
 **Local API and development**
 
-See `/openapi.json`. Include `X-FortiCheck: 1` on write requests. Send `name` and `password` as JSON to `POST /api/login` and reuse the returned session cookie.
+See `/openapi.json`. Include `X-FortiCheck: 1` on write requests. Send `name` and `password` as JSON to `POST /api/login`. If MFA is enabled and the code is missing, the server returns `401` with `{"detail":"totp_required"}`. Repeat the request with the six-digit code as a string in the `code` field. Reuse the session cookie returned on success.
 
 - `GET /api/dashboard?compact=true` returns summaries without task rows. Use `view=accounts` or `view=schedules` for admin pages. Omitting parameters retains the full response.
 - `GET /api/tasks?offset=0&limit=50` accepts `device`, `status`, `late` and `q` filters. The maximum page size is 500.

@@ -285,11 +285,7 @@ def test_bare_command_creates_admin_once(tmp_path, monkeypatch):
     assert first.exit_code == 0, first.exception
     password = first.output.split("Password: ")[1].splitlines()[0]
     assert len(password) >= 12
-    second = runner.invoke(main, [], env=env)
-    assert second.exit_code == 0
-    assert launched == [8787, 8787]
     assert f"Username: admin\nPassword: {password}" in first.output
-    assert f"Username: admin\nPassword: {password}" in second.output
     with TestClient(create_app(db, scheduler=False), base_url="http://localhost") as client:
         response = client.post(
             "/api/login",
@@ -297,6 +293,11 @@ def test_bare_command_creates_admin_once(tmp_path, monkeypatch):
             json={"name": "admin", "password": password},
         )
         assert response.json()["role"] == "admin"
+        assert client.get("/api/dashboard").json()["user"]["totp"] is False
+    second = runner.invoke(main, [], env=env)
+    assert second.exit_code == 0
+    assert launched == [8787, 8787]
+    assert f"Username: admin\nPassword: {password}" in second.output
     assert password.encode() not in db.read_bytes()
     secret = db.with_name(db.name + ".admin")
     assert secret.is_file() and secret.stat().st_mode & 0o777 == 0o600
@@ -329,6 +330,7 @@ def test_serve_prints_admin_password(tmp_path, monkeypatch):
             json={"name": "admin", "password": PASSWORD},
         )
         assert response.json()["role"] == "admin"
+        assert client.get("/api/dashboard").json()["user"]["totp"] is False
 
 
 def test_serve_prints_password_after_unknown_hash(tmp_path, monkeypatch):

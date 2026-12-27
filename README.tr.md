@@ -52,6 +52,8 @@ forticheck
 
 İlk açılışta veritabanında hiç hesap yoksa FortiCheck `admin` hesabını ve rastgele bir parola oluşturur. `forticheck serve` mevcut yönetici kullanıcı adını ve parolasını ekrana yazar. Girişten sonra üst çubuktaki anahtar düğmesinden kendi parolanızı değiştirin. Sonraki açılışlarda aynı hesap korunur ve güncel parola yeniden yazılır.
 
+Docker ve yerel kurulumlarda yeni hesaplar için **iki adımlı doğrulama (MFA)** kapalıdır. Kullanıcı adınız ve parolanızla giriş yapın. MFA’yı açmak için üst çubuktaki kalkan simgesinden **İki adımlı doğrulama → Kurulumu başlat** seçeneğini kullanın. Anahtarı doğrulama uygulamanıza ekleyin, altı haneli kodu girin ve **Etkinleştir** düğmesine basın. Sonraki girişlerde parola doğrulandıktan sonra kod istenir.
+
 Çıktı bir dosyaya veya başka bir programa yönlendirilirse ilk parola üretilmez. Bu durumda önce terminalde `forticheck account --name admin` ile hesap oluşturun. Aynı komut mevcut yöneticinin parolasını sıfırlar. Parolanız 12–256 karakter olmalıdır.
 
 Türkçe ve İngilizce dil seçimi web paneli ve panelden oluşturulan raporlar için geçerlidir.
@@ -135,7 +137,7 @@ Raporlama API’si, [ISO 27001 A.8.9](https://www.isms.online/iso-27001/annex-a-
 
 **Yerel API ve geliştirme**
 
-Şema `/openapi.json` adresindedir. Yazma isteklerine `X-FortiCheck: 1` başlığı ekleyin. `POST /api/login` için JSON alanları `name` ve `password` olmalıdır. Sonraki isteklerde oturum çerezini kullanın.
+Şema `/openapi.json` adresindedir. Yazma isteklerine `X-FortiCheck: 1` başlığı ekleyin. `POST /api/login` isteğinde `name` ve `password` alanlarını JSON olarak gönderin. MFA etkinse ve kod gönderilmediyse `401` ve `{"detail":"totp_required"}` döner. Aynı isteğe altı haneli kodu `code` alanında metin olarak ekleyip tekrar gönderin. Başarılı girişten sonra oturum çerezini kullanın.
 
 - `GET /api/dashboard?compact=true` görev satırlarını yüklemeden özet döndürür. Yönetici görünümleri için `view=accounts` veya `view=schedules` ekleyin. Parametresiz çağrı tam yanıtı korur.
 - `GET /api/tasks?offset=0&limit=50` görevleri sayfalı döndürür. `device`, `status`, `late` ve `q` filtreleri desteklenir. Sayfa başına üst sınır 500 kayıttır.

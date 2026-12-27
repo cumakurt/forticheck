@@ -74,6 +74,7 @@ function App() {
     [resetOpen, setResetOpen] = useState(false),
     [resetText, setResetText] = useState(""),
     [resetBusy, setResetBusy] = useState(false);
+  const [loginNeedsCode, setLoginNeedsCode] = useState(false);
   const [totpSetup, setTotpSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [pendingDevice, setPendingDevice] = useState<{ id: number; name: string } | null>(null);
   const [pendingRestore, setPendingRestore] = useState<FormData | null>(null);
@@ -334,10 +335,9 @@ function App() {
       "Ek kanıtlar eksik. İlk yüklemedeki dosyalarla yeni analiz başlatın.",
       "Missing evidence. Start a new analysis with the original files.",
     ),
-    login: t(
-      "Oturum açın. Kullanıcı adınızı ve parolanızı kontrol edin.",
-      "Check your credentials and sign in.",
-    ),
+    login: loginNeedsCode
+      ? t("Parolanızı ve doğrulama kodunuzu kontrol edin.", "Check your password and verification code.")
+      : t("Kullanıcı adınızı ve parolanızı kontrol edin.", "Check your username and password."),
     wait: t("Beş dakika sonra tekrar deneyin.", "Try again in five minutes."),
     incomplete: t(
       "Yedek veya YAML okunamadı. Politika tablosunu ve alanları kontrol edin.",
@@ -370,7 +370,7 @@ function App() {
     save = t("Kaydet", "Save"),
     upload = t("Yedek yükle", "Upload backup");
   const locale = (
-    <button className="plain" onClick={() => setLang(lang === "tr" ? "en" : "tr")}>
+    <button type="button" className="plain" onClick={() => setLang(lang === "tr" ? "en" : "tr")}>
       <Globe2 />
       {lang.toUpperCase()}
     </button>
@@ -382,6 +382,11 @@ function App() {
     </div>
   );
 
+  function resetLoginChallenge() {
+    setLoginNeedsCode(false);
+    msg("");
+  }
+
   async function submit(form: React.FormEvent<HTMLFormElement>, action: string) {
     form.preventDefault();
     const fd = new FormData(form.currentTarget),
@@ -392,6 +397,7 @@ function App() {
       let scope = device;
       if (action === "login") {
         await api("login", "POST", v);
+        setLoginNeedsCode(false);
         scope = "";
         navigate("overview");
       }
@@ -430,10 +436,12 @@ function App() {
       await refresh(scope);
       if (action !== "login") msg(t("Kaydedildi", "Saved"));
     } catch (e) {
-      msg(
-        errors[(e as Error).message] ||
-          t("İşlem tamamlanamadı. Alanları kontrol edin.", "Check the form and try again."),
-      );
+      const detail = (e as Error).message;
+      if (action === "login" && detail === "totp_required") {
+        setLoginNeedsCode(true);
+        return;
+      }
+      msg(errors[detail] || t("İşlem tamamlanamadı. Alanları kontrol edin.", "Check the form and try again."));
     } finally {
       setBusy(false);
     }
@@ -471,16 +479,33 @@ function App() {
             <h1>{t("Yönetim paneli", "Management portal")}</h1>
             <label>
               {username}
-              <input required autoComplete="username" name="name" />
+              <input required autoComplete="username" name="name" readOnly={busy} onChange={resetLoginChallenge} />
             </label>
             <label>
               {password}
-              <input required type="password" autoComplete="current-password" name="password" />
+              <input
+                required
+                type="password"
+                autoComplete="current-password"
+                name="password"
+                readOnly={busy}
+                onChange={resetLoginChallenge}
+              />
             </label>
-            <label>
-              {t("Doğrulama kodu (2FA)", "Verification code (2FA)")}
-              <input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={16} />
-            </label>
+            {loginNeedsCode && (
+              <label>
+                {t("Doğrulama kodu (6 hane)", "Verification code (6 digits)")}
+                <input
+                  autoFocus
+                  required
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                />
+              </label>
+            )}
             {warning}
             <button disabled={busy}>
               {t("Oturum aç", "Sign in")}
@@ -1535,8 +1560,8 @@ function App() {
                 <>
                   <p>
                     {t(
-                      "Authenticator uygulamasıyla kurulum için yeni bir gizli anahtar üretin.",
-                      "Generate a new secret to enroll an authenticator application.",
+                      "İki adımlı doğrulama kapalı. Etkinleştirmek için kurulumu başlatın ve doğrulama uygulamanızdaki kodu girin.",
+                      "Two-factor authentication is off. To enable it, start setup and enter the code from your authenticator app.",
                     )}
                   </p>
                   <button
